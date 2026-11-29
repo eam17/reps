@@ -1,0 +1,42 @@
+@inherits GameComponent
+
+@{
+    var today = GameState.Today;
+    var start = Dates.WeekStart(today).AddDays(-7 * (Weeks - 1));
+    var setsByDay = Game.Data.Sessions
+        .GroupBy(s => s.Date)
+        .ToDictionary(g => g.Key, g => g.Sum(s => s.Exercises.Sum(e => e.Sets.Count)));
+}
+
+<div class="heatmap">
+    <div class="hm-days">
+        <span>M</span><span></span><span>W</span><span></span><span>F</span><span></span><span>S</span>
+    </div>
+    @for (int w = 0; w < Weeks; w++)
+    {
+        <div class="hm-col">
+            @for (int d = 0; d < 7; d++)
+            {
+                var day = start.AddDays(w * 7 + d);
+                int n = setsByDay.GetValueOrDefault(day);
+                <div class="hm-cell @(CellClass(n, day, today))" title="@(Tip(day, n))"></div>
+            }
+        </div>
+    }
+</div>
+<div class="hm-legend">
+    Less <span class="hm-cell l0"></span><span class="hm-cell l1"></span><span class="hm-cell l2"></span><span class="hm-cell l3"></span> More
+</div>
+
+@code {
+    private const int Weeks = 16;
+
+    private static string CellClass(int sets, DateOnly day, DateOnly today)
+    {
+        if (day > today) return "future";
+        string level = sets == 0 ? "l0" : sets < 8 ? "l1" : sets < 16 ? "l2" : "l3";
+        return day == today ? level + " today" : level;
+    }
+
+    private static string Tip(DateOnly day, int sets) => $"{Fmt.Date(day)}: {sets} sets";
+}

@@ -1,0 +1,135 @@
+@page "/progress"
+@page "/log"
+@inherits GameComponent
+
+<PageTitle>Progress · Rep City</PageTitle>
+
+@{
+    var sheet = Game.Sheet;
+    var sessions = Enumerable.Reverse(Game.Data.Sessions).OrderByDescending(x => x.Date).ToList();
+    var metrics = ProgressData.Metrics(Game.Data, sheet);
+    metricId ??= ProgressData.DefaultMetric(metrics, Game.Profile!);
+    var selected = metrics.FirstOrDefault(m => m.Id == metricId) ?? metrics.FirstOrDefault();
+    var today = GameState.Today;
+}
+
+<h1 class="page-title rise">Progress</h1>
+
+<section class="panel rise">
+    <h2 class="section-title">Charts</h2>
+    @if (metrics.Count == 0)
+    {
+        <p class="muted small">Finish a workout or two and your charts appear here.</p>
+    }
+    else
+    {
+        <select class="text-input chart-select" @bind="metricId">
+            @foreach (var group in metrics.GroupBy(m => m.Group))
+            {
+                <optgroup label="@group.Key">
+                    @foreach (var m in group)
+                    {
+                        <option value="@m.Id">@m.Name</option>
+                    }
+                </optgroup>
+            }
+        </select>
+        <LineChart Metric="selected" />
+        @if (selected?.Id.StartsWith("bike:") == true)
+        {
+            <p class="muted tiny">Getting fitter without HR = higher speed at the same effort and resistance.</p>
+        }
+    }
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Workouts per week</h2>
+    <BarChart Bars="ProgressData.WeeklyWorkouts(Game.Data, today)" Goal="Game.Profile!.WeeklyGoal" Tone="pink" Title="Workouts per week" />
+    <p class="muted tiny">Gold bars hit your weekly goal. Totals only — a quiet week doesn't erase anything.</p>
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Bike minutes per week</h2>
+    <BarChart Bars="ProgressData.WeeklyBike(Game.Data, today)" Goal="Contracts.BikeGoal" Tone="green" Title="Bike minutes per week" />
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Last 16 weeks</h2>
+    <Heatmap />
+</section>
+
+<h2 class="section-title cat">Workout log</h2>
+
+@if (sessions.Count == 0)
+{
+    <section class="panel empty rise">
+        <p>No workouts yet. Your story starts today.</p>
+    </section>
+}
+
+@foreach (var s in sessions.Take(showAll ? int.MaxValue : 20))
+{
+    <article class="log-item rise" @key="s.Id">
+        <div class="log-head">
+            <div>
+                <div class="log-date">@(Fmt.Date(s.Date, "ddd, MMM d"))</div>
+                <div class="log-title">@s.Title</div>
+            </div>
+            <div class="log-xp">+@(sheet.SessionXp.GetValueOrDefault(s.Id)) XP</div>
+        </div>
+        <ul class="log-ex">
+            @foreach (var e in s.Exercises)
+            {
+                var d = ExerciseLibrary.Find(e.ExerciseId);
+                <li>
+                    <span>@(d?.Icon) @(d?.Name ?? e.ExerciseId)@(e.Tag is null ? "" : " 💯")</span>
+                    <span class="muted">@(SetsText(d, e))</span>
+                </li>
+            }
+        </ul>
+        <div class="log-foot">
+            <span class="muted small">@Fmt.EffortText(s.Effort) · @s.Minutes min</span>
+            @if (confirmDelete == s.Id)
+            {
+                <button class="btn-danger small" @onclick="() => Delete(s.Id)">Confirm delete</button>
+            }
+            else
+            {
+                <button class="link-btn" @onclick="() => confirmDelete = s.Id">delete</button>
+            }
+        </div>
+    </article>
+}
+
+@if (!showAll && sessions.Count > 20)
+{
+    <button class="btn-ghost wide" @onclick="() => showAll = true">Show all @sessions.Count workouts</button>
+}
+
+@code {
+    private string? confirmDelete;
+    private string? metricId;
+    private bool showAll;
+
+    private string SetsText(ExerciseDef? def, ExerciseLog log)
+    {
+        if (def is null) return string.Join(", ", log.Sets);
+        if (def.Measure == Measure.Minutes)
+        {
+            var parts = new List<string> { $"{log.Sets.Sum()} min" };
+            if (log.Distance is { } dist && dist > 0) parts.Add(dist.ToString("0.##", CultureInfo.InvariantCulture) + " " + (Game.Profile?.DistanceUnit ?? "mi"));
+            if (log.Resistance is { } res) parts.Add($"lvl {res}");
+            if (log.Rpe is { } rpe) parts.Add($"effort {rpe}");
+            return string.Join(" · ", parts);
+        }
+        string suffix = def.Measure == Measure.Seconds ? "s" : "";
+        return string.Join(" · ", log.Sets.Select(v => $"{v}{suffix}")) + (def.PerSide ? " /side" : "");
+    }
+
+    private async Task Delete(string id)
+    {
+        confirmDelete = null;
+        await Game.DeleteSession(id);
+        Ui.Notify("WORKOUT DELETED", null, "orange");
+    }
+}

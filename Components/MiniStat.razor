@@ -1,0 +1,11 @@
+<div class="mini-stat @Tone" title="@($"{Label} {Fmt.Int(Value)}")">
+    <span class="mini-ico">@Icon</span>
+    <div class="mini-track"><div class="mini-fill" style="width:@(Fmt.Pct(Value, 100))%"></div></div>
+</div>
+
+@code {
+    [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public double Value { get; set; }
+    [Parameter] public string Tone { get; set; } = "pink";
+}

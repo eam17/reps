@@ -1,0 +1,204 @@
+@page "/test"
+@inherits GameComponent
+
+<PageTitle>Proving Ground · Rep City</PageTitle>
+
+@{
+    var unit = Game.Profile?.DistanceUnit ?? "mi";
+    var previous = TestBook.Latest(Game.Data);
+}
+
+<section class="test-hero rise">
+    <div class="eyebrow">Fitness test</div>
+    <h1 class="page-title">Proving Ground</h1>
+    <p class="muted small">
+        Do the 5-minute bike warm-up first, then the tests in order with 2–3 minutes of rest between.
+        One all-out set each, clean form only. Skip anything you can't do today — it's fine.
+        Results place you on the right rung of each path and set your 4-week goals.
+    </p>
+</section>
+
+@foreach (var test in TestBook.All)
+{
+    var key = test.Id;
+    bool skipped = skip.Contains(key);
+    <section class="panel test-card @(skipped ? "skipped" : "") rise">
+        <div class="test-head">
+            <span class="test-icon">@test.Icon</span>
+            <div class="test-titles">
+                <div class="test-name">@test.Name</div>
+                @if (previous is not null && previous.Results.TryGetValue(key, out var last))
+                {
+                    <div class="muted tiny">Last time: @(TestBook.Format(last, key == "bike" ? unit : test.Unit))</div>
+                }
+            </div>
+            <button class="link-btn" @onclick="() => ToggleSkip(key)">@(skipped ? "include" : "skip")</button>
+        </div>
+
+        @if (!skipped)
+        {
+            <p class="muted small">@test.How</p>
+
+            @if (test.Chain is not null)
+            {
+                var chain = test.Chain;
+                <div class="chip-row">
+                    @foreach (var e in ExerciseLibrary.ChainOf(chain).Take(Math.Min(ExerciseLibrary.ChainOf(chain).Count, ExerciseLibrary.LevelOf(Game.Profile!, chain) + 1)))
+                    {
+                        <button class="chip @(Variant(key, chain) == e.Id ? "on" : "")" @onclick="() => variants[key] = e.Id">@e.Name</button>
+                    }
+                </div>
+            }
+
+            @if (key == "bike")
+            {
+                <RideCoach ExerciseId="bike-test" Minutes="15" Sound="@(Game.Profile?.Sound ?? true)" OnFinished="BikeDone" />
+                <div class="bike-fields">
+                    <label>
+                        <span>Distance in 10 min (@unit)</span>
+                        <input class="text-input" type="number" inputmode="decimal" step="0.01" min="0" @bind="distance" placeholder="e.g. 2.4" />
+                    </label>
+                    <label>
+                        <span>Resistance level</span>
+                        <input class="text-input" type="number" inputmode="numeric" min="0" @bind="resistance" placeholder="optional" />
+                    </label>
+                </div>
+                <div class="muted tiny">No distance on your bike? Skip this one — use the guided rides and effort ratings instead.</div>
+            }
+            else
+            {
+                <div class="stepper small">
+                    <button class="step-btn" @onclick="() => Bump(key, test.Unit == "sec" ? -5 : -1)">−</button>
+                    <div class="step-val">
+                        <div class="step-num">@values.GetValueOrDefault(key)</div>
+                        <div class="step-unit">@test.Unit</div>
+                    </div>
+                    <button class="step-btn" @onclick="() => Bump(key, test.Unit == "sec" ? 5 : 1)">+</button>
+                </div>
+                @if (test.Unit == "sec")
+                {
+                    <button class="btn-ghost wide @(swKey == key ? "running" : "")" @onclick="() => ToggleStopwatch(key)">
+                        @(swKey == key ? $"⏹ Stop · {SwSeconds}s" : "⏱ Start timer")
+                    </button>
+                }
+            }
+        }
+    </section>
+}
+
+<button class="btn-primary big pulse" @onclick="Submit" disabled="@busy">SUBMIT RESULTS 🏁</button>
+<button class="link-btn center-block" @onclick='() => Nav.NavigateTo("")'>cancel</button>
+
+@code {
+    private readonly Dictionary<string, int> values = new();
+    private readonly Dictionary<string, string> variants = new();
+    private readonly HashSet<string> skip = new();
+    private double? distance;
+    private int? resistance;
+    private int bikeMinutes = 15;
+    private bool busy;
+
+    private string? swKey;
+    private DateTime swStart;
+    private readonly CancellationTokenSource cts = new();
+
+    private int SwSeconds => swKey is null ? 0 : Math.Max(0, (int)(DateTime.UtcNow - swStart).TotalSeconds);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ = Tick(cts.Token);
+        await Device.WakeLock(true);
+    }
+
+    private string Variant(string key, string chain) =>
+        variants.TryGetValue(key, out var id)
+            ? id
+            : ExerciseLibrary.ChainAt(chain, ExerciseLibrary.LevelOf(Game.Profile!, chain)).Id;
+
+    private void ToggleSkip(string key)
+    {
+        if (!skip.Remove(key)) skip.Add(key);
+    }
+
+    private void Bump(string key, int delta) => values[key] = Math.Max(0, values.GetValueOrDefault(key) + delta);
+
+    private void ToggleStopwatch(string key)
+    {
+        if (swKey == key)
+        {
+            values[key] = SwSeconds;
+            swKey = null;
+            _ = Device.Vibrate(60);
+        }
+        else
+        {
+            swKey = key;
+            swStart = DateTime.UtcNow;
+            _ = Device.UnlockAudio();
+        }
+    }
+
+    private void BikeDone(int minutes)
+    {
+        bikeMinutes = minutes;
+        Ui.Notify("BIKE TEST DONE", "Enter your distance before the display resets!", "gold");
+    }
+
+    private async Task Tick(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(250, token);
+                if (swKey is not null) await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task Submit()
+    {
+        if (swKey is not null)
+        {
+            values[swKey] = SwSeconds;
+            swKey = null;
+        }
+
+        var run = new TestRun();
+        foreach (var test in TestBook.All)
+        {
+            if (skip.Contains(test.Id)) continue;
+            if (test.Id == "bike")
+            {
+                if (distance is > 0) run.Results["bike"] = Math.Round(distance.Value, 2);
+                continue;
+            }
+            if (!values.TryGetValue(test.Id, out var v)) continue;
+            if (v <= 0 && test.Id != "negative") continue;
+            run.Results[test.Id] = v;
+            if (test.Chain is not null) run.Variants[test.Id] = Variant(test.Id, test.Chain);
+        }
+
+        if (run.Results.Count == 0)
+        {
+            Ui.Notify("NOTHING TO SUBMIT", "Enter at least one result.", "orange");
+            return;
+        }
+
+        busy = true;
+        var result = await Game.SubmitTest(run, bikeMinutes, resistance, null);
+        Ui.Celebrate(result);
+        await Device.Jingle(Game.Profile?.Sound ?? true);
+        Nav.NavigateTo("missions");
+    }
+
+    public override void Dispose()
+    {
+        cts.Cancel();
+        _ = Device.WakeLock(false);
+        base.Dispose();
+    }
+}

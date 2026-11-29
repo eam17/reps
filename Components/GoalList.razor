@@ -1,0 +1,49 @@
+@inherits GameComponent
+
+@{
+    var goals = TestBook.Goals(Game.Data);
+    var dueIn = TestBook.DueIn(Game.Data, GameState.Today);
+}
+
+@if (dueIn is null)
+{
+    <div class="test-callout">
+        <div class="test-callout-title">🎯 Proving Ground</div>
+        <p class="muted small">A ~30-minute fitness test: pushups, dead hang, negative pullup, squats, plank and a 10-minute bike test. It places you on the right rungs and sets your personal 4-week goals.</p>
+        <button class="btn-primary big" @onclick="GoTest">TAKE THE TEST ▶</button>
+    </div>
+}
+else
+{
+    <div class="goals">
+        @foreach (var g in goals)
+        {
+            <div class="goal @(g.Done ? "done" : "")">
+                <div class="contract-row">
+                    <span>@g.Icon @g.Title</span>
+                    <span class="contract-val">@(TestBook.Format(g.Current, g.Unit)) / @(TestBook.Format(g.Target, g.Unit))</span>
+                </div>
+                <div class="bar"><div class="bar-fill" style="width:@(Fmt.Pct(g.Ratio, 1))%"></div></div>
+                <div class="muted tiny">
+                    from @(TestBook.Format(g.Baseline, g.Unit))@(g.RetestOnly ? " · measured on retest" : " · updates from your workouts")
+                </div>
+            </div>
+        }
+    </div>
+    <div class="test-due @(dueIn <= 0 ? "now" : "")">
+        @if (dueIn <= 0)
+        {
+            <span>Retest is due — see how far you've come.</span>
+            <button class="btn-primary" @onclick="GoTest">RETEST ▶</button>
+        }
+        else
+        {
+            <span class="muted small">Next test in @dueIn @(dueIn == 1 ? "day" : "days")</span>
+            <button class="link-btn" @onclick="GoTest">test early</button>
+        }
+    </div>
+}
+
+@code {
+    private void GoTest() => Nav.NavigateTo("test");
+}

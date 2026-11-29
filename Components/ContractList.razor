@@ -1,0 +1,21 @@
+@inherits GameComponent
+
+@{
+    var today = GameState.Today;
+    var contracts = Contracts.ForWeek(Game.Data.Sessions, Game.Profile!, today);
+    int daysLeft = Contracts.DaysLeft(today);
+}
+
+<div class="contracts">
+    @foreach (var c in contracts)
+    {
+        <div class="contract @(c.Ratio >= 1 ? "done" : "")">
+            <div class="contract-row">
+                <span>@(c.Ratio >= 1 ? "✅" : "▫️") @c.Title</span>
+                <span class="contract-val">@c.Label</span>
+            </div>
+            <div class="bar"><div class="bar-fill" style="width:@(Fmt.Pct(c.Ratio, 1))%"></div></div>
+        </div>
+    }
+    <div class="muted small">Resets Monday · @daysLeft @(daysLeft == 1 ? "day" : "days") left</div>
+</div>

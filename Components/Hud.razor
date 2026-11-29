@@ -1,0 +1,22 @@
+@inherits GameComponent
+
+@{
+    var s = Game.Sheet;
+    var name = Game.Profile?.Callsign ?? "";
+}
+
+<header class="hud">
+    <a class="hud-left" href="stats">
+        <div class="hud-level" title="Level">@s.Level</div>
+        <div class="hud-id">
+            <div class="hud-name">@name</div>
+            <div class="hud-rank">@s.Rank</div>
+            <div class="xp-track"><div class="xp-fill" style="width:@(Fmt.Pct(s.XpIntoLevel, s.XpForNext))%"></div></div>
+        </div>
+    </a>
+    <div class="hud-stats">
+        <MiniStat Icon="❤" Label="Strength" Value="s.Strength" Tone="pink" />
+        <MiniStat Icon="⚡" Label="Cardio" Value="s.Cardio" Tone="green" />
+        <MiniStat Icon="◉" Label="Focus" Value="s.Focus" Tone="purple" />
+    </div>
+</header>

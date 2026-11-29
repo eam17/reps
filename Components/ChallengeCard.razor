@@ -1,0 +1,95 @@
+@inherits GameComponent
+
+@{
+    var state = Game.Data.Challenge;
+}
+
+@if (state is not null && ChallengeBook.Find(state.Id) is { } def && ChallengeBook.Today(state) is { } today)
+{
+    var goal = ChallengeBook.Total(state);
+    var stage = def.Stages[Math.Clamp(state.Stage, 0, def.Stages.Count - 1)];
+    var ex = ExerciseLibrary.Get(stage.ExerciseId);
+    var preview = ChallengeBook.Plan(today);
+    <div class="challenge active">
+        <div class="challenge-head">
+            <span class="challenge-icon">@def.Icon</span>
+            <div class="challenge-titles">
+                <div class="challenge-name">@def.Name</div>
+                <div class="muted small">Stage @(state.Stage + 1) of @def.Stages.Count · @ex.Name</div>
+            </div>
+        </div>
+        <div class="challenge-progress">
+            <div class="contract-row">
+                <span>Best set</span>
+                <span class="contract-val">@(state.WorkingMax > 0 ? ex.Format(state.WorkingMax) : "not tested") / @ex.Format(goal)</span>
+            </div>
+            <div class="bar"><div class="bar-fill" style="width:@(Fmt.Pct(state.WorkingMax, goal))%"></div></div>
+        </div>
+        <div class="challenge-next">
+            <div class="eyebrow">Next session · @today.Label</div>
+            <div class="plan-dose">@preview.Dose</div>
+            <div class="muted small">It's added to your suggested workout whenever @Fmt.Group(def.Group).ToLowerInvariant() is recovered (about every other day), @(def.ReplacesMain ? "first in line so you're fresh for the max set." : "as the finisher.")</div>
+        </div>
+        @if (!Compact)
+        {
+            <div class="block-dots">
+                @for (int i = 0; i < ChallengeBook.SessionsPerBlock; i++)
+                {
+                    <span class="bdot @(state.NeedsTest ? "done" : i < state.Session ? "done" : i == state.Session ? "cur" : "")"></span>
+                }
+                <span class="bdot test @(state.NeedsTest ? "cur" : "")">T</span>
+            </div>
+            @if (confirmQuit)
+            {
+                <div class="modal-actions">
+                    <button class="btn-ghost" @onclick="() => confirmQuit = false">Keep going</button>
+                    <button class="btn-danger" @onclick="Quit">Quit challenge</button>
+                </div>
+            }
+            else
+            {
+                <button class="link-btn" @onclick="() => confirmQuit = true">quit challenge</button>
+            }
+        }
+    </div>
+}
+else if (!Compact)
+{
+    <div class="challenge-list">
+        @foreach (var c in ChallengeBook.All)
+        {
+            <div class="challenge">
+                <div class="challenge-head">
+                    <span class="challenge-icon">@c.Icon</span>
+                    <div class="challenge-titles">
+                        <div class="challenge-name">@c.Name</div>
+                        <div class="muted small">@c.Tagline</div>
+                    </div>
+                </div>
+                <div class="muted small">Stages: @(string.Join(" → ", c.Stages.Select(s => $"{ExerciseLibrary.Get(s.ExerciseId).Name} {s.Goal}")))</div>
+                <button class="btn-ghost wide" @onclick="() => Start(c.Id)">Accept challenge</button>
+            </div>
+        }
+        <p class="muted small">One challenge at a time. Starts with a max test, then 5 climbing sets every other day. Miss a target and you just repeat the day.</p>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Compact { get; set; }
+
+    private bool confirmQuit;
+
+    private async Task Start(string id)
+    {
+        await Game.StartChallenge(id);
+        var def = ChallengeBook.Find(id);
+        Ui.Notify("CHALLENGE ACCEPTED", def is null ? null : $"{def.Name} — first up: a max test.", "gold");
+    }
+
+    private async Task Quit()
+    {
+        confirmQuit = false;
+        await Game.QuitChallenge();
+        Ui.Notify("CHALLENGE ENDED", "Your progress stays in the log.", "orange");
+    }
+}

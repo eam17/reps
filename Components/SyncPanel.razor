@@ -1,0 +1,110 @@
+@implements IDisposable
+@inject SyncService Sync
+@inject UiService Ui
+
+@if (Sync.Enabled)
+{
+    var cfg = Sync.Config!;
+    <div class="sync-status @(cfg.LastError is null ? "ok" : "err")">
+        <div><b>☁ Synced with</b> @cfg.Repo</div>
+        <div class="muted small">
+            @if (Sync.Busy)
+            {
+                <span>Syncing…</span>
+            }
+            else if (cfg.LastError is not null)
+            {
+                <span class="bad">⚠ @cfg.LastError</span>
+            }
+            else
+            {
+                <span>Last synced @Ago(cfg.LastSyncUtc)</span>
+            }
+        </div>
+    </div>
+    <div class="modal-actions">
+        <button class="btn-ghost" @onclick="Disconnect">Disconnect</button>
+        <button class="btn-primary" @onclick="SyncNow" disabled="@Sync.Busy">Sync now</button>
+    </div>
+    <p class="muted tiny">Syncs automatically when the app opens and a few seconds after any change. Workouts from every device are combined — nothing gets overwritten.</p>
+}
+else
+{
+    <p class="muted small">
+        Keep your progress in a private GitHub repo: automatic off-phone backup, and the same data on every device.
+        Setup takes about 3 minutes, once per device.
+    </p>
+    <details class="sync-howto" open="@Expanded">
+        <summary>How to set it up</summary>
+        <ol>
+            <li>On GitHub, create a new <b>private</b> repository, e.g. <code>repcity-data</code>. Leave it empty.</li>
+            <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> (a fine-grained token).</li>
+            <li>Name it "Rep City", pick an expiration (a year is fine).</li>
+            <li>Repository access: <b>Only select repositories</b> → your data repo.</li>
+            <li>Permissions → Repository permissions → <b>Contents: Read and write</b>. Nothing else.</li>
+            <li>Generate, copy the token, and paste it below with the repo name.</li>
+        </ol>
+        <p class="muted tiny">The token can only touch that one repo. It's stored on this device only and is never included in backups or exports.</p>
+    </details>
+    <label class="field-label" for="sync-repo">Repo (owner/name)</label>
+    <input id="sync-repo" class="text-input" @bind="repo" @bind:event="oninput" placeholder="yourname/repcity-data" autocomplete="off" autocapitalize="off" spellcheck="false" />
+    <label class="field-label" for="sync-token">Token</label>
+    <input id="sync-token" class="text-input" type="password" @bind="token" @bind:event="oninput" placeholder="github_pat_…" autocomplete="off" />
+    @if (error is not null)
+    {
+        <div class="bad small sync-error">⚠ @error</div>
+    }
+    <button class="btn-primary big" @onclick="Connect" disabled="@(busy || string.IsNullOrWhiteSpace(repo) || string.IsNullOrWhiteSpace(token))">
+        @(busy ? "Connecting…" : "CONNECT & SYNC")
+    </button>
+}
+
+@code {
+    [Parameter] public bool Expanded { get; set; }
+
+    private string repo = "";
+    private string token = "";
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized() => Sync.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task Connect()
+    {
+        busy = true;
+        error = null;
+        error = await Sync.Connect(repo, token);
+        busy = false;
+        if (error is null)
+        {
+            token = "";
+            Ui.Notify("SYNC CONNECTED", "Your progress is now backed up to GitHub.", "green");
+        }
+    }
+
+    private async Task SyncNow()
+    {
+        await Sync.SyncNow();
+        if (Sync.Config?.LastError is null) Ui.Notify("SYNCED", null, "green");
+    }
+
+    private async Task Disconnect()
+    {
+        await Sync.Disconnect();
+        Ui.Notify("SYNC DISCONNECTED", "Data stays on this device and in your repo.", "orange");
+    }
+
+    private static string Ago(DateTime? utc)
+    {
+        if (utc is null) return "never";
+        var span = DateTime.UtcNow - utc.Value;
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min ago";
+        if (span.TotalDays < 1) return $"{(int)span.TotalHours} h ago";
+        return $"{(int)span.TotalDays} days ago";
+    }
+
+    public void Dispose() => Sync.Changed -= OnChanged;
+}

@@ -1,0 +1,56 @@
+@if (Bars.Count == 0 || Bars.All(b => b.Value <= 0))
+{
+    <div class="chart-empty">Nothing here yet.</div>
+}
+else
+{
+    double max = NiceMax();
+    double slot = (W - L - R) / Bars.Count;
+    double barW = Math.Max(4, slot * 0.62);
+    <svg viewBox="0 0 @W @H" class="chart bars tone-@Tone" role="img" aria-label="@Title">
+        @if (Goal is { } goal && goal > 0)
+        {
+            <g>
+                <line x1="@(F(L))" x2="@(F(W - R))" y1="@(F(Y(goal, max)))" y2="@(F(Y(goal, max)))" class="chart-goal" />
+                <text x="@(F(W - R))" y="@(F(Y(goal, max) - 4))" class="chart-goal-label" text-anchor="end">goal @goal</text>
+            </g>
+        }
+
+        @for (int i = 0; i < Bars.Count; i++)
+        {
+            var b = Bars[i];
+            double x = L + i * slot + (slot - barW) / 2;
+            double y = Y(b.Value, max);
+            double h = Math.Max(0, T + PlotH - y);
+            <g>
+                <rect x="@(F(x))" y="@(F(y))" width="@(F(barW))" height="@(F(h))" rx="3"
+                      class="bar @(b.Current ? "current" : "") @(Goal is { } gl && b.Value >= gl ? "hit" : "")"
+                      style="animation-delay:@(i * 40)ms" />
+                @if (b.Value > 0)
+                {
+                    <g><text x="@(F(x + barW / 2))" y="@(F(y - 3))" class="chart-bar-value" text-anchor="middle">@(F(b.Value))</text></g>
+                }
+                @if (i % 3 == 0 || b.Current)
+                {
+                    <g><text x="@(F(x + barW / 2))" y="@(F(H - 6))" class="chart-axis" text-anchor="middle">@(b.Current ? "now" : b.Label)</text></g>
+                }
+            </g>
+        }
+    </svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<Bar> Bars { get; set; } = new();
+    [Parameter] public double? Goal { get; set; }
+    [Parameter] public string Tone { get; set; } = "pink";
+    [Parameter] public string Title { get; set; } = "";
+
+    private const double W = 320, H = 150, L = 10, R = 10, T = 16, B = 22;
+    private const double PlotH = H - T - B;
+
+    private double NiceMax() => Math.Max(Bars.Max(b => b.Value), Goal ?? 0) * 1.15 + 0.01;
+
+    private static double Y(double v, double max) => T + (1 - v / max) * PlotH;
+
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,23 @@
+@implements IDisposable
+@inject UiService Ui
+
+<div class="toasts" aria-live="polite">
+    @foreach (var t in Ui.Toasts.ToList())
+    {
+        <div class="toast @t.Tone" @key="t.Id">
+            <div class="toast-title">@t.Title</div>
+            @if (t.Detail is not null)
+            {
+                <div class="toast-detail">@t.Detail</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Ui.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

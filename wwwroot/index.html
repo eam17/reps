@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Rep City</title>
+    <base href="/" />
+    <meta name="theme-color" content="#120b24" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Rep City" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" />
+    <link rel="preload" id="webassembly" />
+    <link rel="stylesheet" href="css/app.css" />
+    <script type="importmap"></script>
+</head>
+
+<body>
+    <div id="app">
+        <div class="boot">
+            <div class="logo-big">REP<span>CITY</span></div>
+            <div class="loader"></div>
+            <div class="boot-text">Loading the city…</div>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        Something broke. <a href="." class="reload">Reload</a>
+        <span class="dismiss">✕</span>
+    </div>
+
+    <div id="update-banner">
+        <span>A new version of Rep City is ready.</span>
+        <button id="update-reload" type="button">Update</button>
+    </div>
+
+    <script src="js/app.js"></script>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+    <script>
+        // Offline support + "new version ready" banner
+        if ('serviceWorker' in navigator) {
+            const hadController = !!navigator.serviceWorker.controller;
+            navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).then(reg => {
+                const banner = document.getElementById('update-banner');
+                const show = () => banner.classList.add('show');
+                if (reg.waiting && navigator.serviceWorker.controller) show();
+                reg.addEventListener('updatefound', () => {
+                    const worker = reg.installing;
+                    if (!worker) return;
+                    worker.addEventListener('statechange', () => {
+                        if (worker.state === 'installed' && navigator.serviceWorker.controller) show();
+                    });
+                });
+                document.getElementById('update-reload').addEventListener('click', () => {
+                    const waiting = reg.waiting || reg.installing;
+                    if (waiting) waiting.postMessage('skipWaiting');
+                    else location.reload();
+                });
+            }).catch(() => { /* offline support is optional */ });
+
+            let reloading = false;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (hadController && !reloading) {
+                    reloading = true;
+                    location.reload();
+                }
+            });
+        }
+    </script>
+</body>
+
+</html>

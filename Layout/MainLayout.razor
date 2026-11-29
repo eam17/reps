@@ -1,0 +1,58 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject GameState Game
+@inject SyncService Sync
+
+<div class="app-shell">
+    @if (!Game.Loaded)
+    {
+        <div class="boot">
+            <div class="logo-big">REP<span>CITY</span></div>
+            <div class="loader"></div>
+        </div>
+    }
+    else if (Game.Profile is null)
+    {
+        <Setup />
+    }
+    else
+    {
+        <Hud />
+        <main class="content">
+            @Body
+        </main>
+        <nav class="bottom-nav">
+            <NavLink href="" Match="NavLinkMatch.All" class="nav-item">
+                <span class="nav-ico">🎯</span><span>Today</span>
+            </NavLink>
+            <NavLink href="missions" class="nav-item">
+                <span class="nav-ico">🏆</span><span>Missions</span>
+            </NavLink>
+            <NavLink href="stats" class="nav-item">
+                <span class="nav-ico">📊</span><span>Stats</span>
+            </NavLink>
+            <NavLink href="progress" class="nav-item">
+                <span class="nav-ico">📈</span><span>Progress</span>
+            </NavLink>
+            <NavLink href="settings" class="nav-item">
+                <span class="nav-ico">⚙️</span><span>Settings</span>
+            </NavLink>
+        </nav>
+    }
+
+    <ToastHost />
+    <MissionPassed />
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Game.Changed += OnChanged;
+        await Game.LoadAsync();
+        await Sync.InitAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Game.Changed -= OnChanged;
+}

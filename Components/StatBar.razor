@@ -1,0 +1,26 @@
+<div class="statbar">
+    <div class="statbar-row">
+        <span class="statbar-label">@Icon @Label</span>
+        <span class="statbar-val">@Fmt.Int(Value)<small>/100</small></span>
+    </div>
+    <div class="stat-track @Tone">
+        @if (Peak > Value + 0.5)
+        {
+            <div class="stat-peak" style="width:@(Fmt.Pct(Peak, 100))%"></div>
+        }
+        <div class="stat-fill" style="width:@(Fmt.Pct(Value, 100))%"></div>
+    </div>
+    @if (!string.IsNullOrEmpty(Detail))
+    {
+        <div class="statbar-detail">@Detail</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public double Value { get; set; }
+    [Parameter] public double Peak { get; set; }
+    [Parameter] public string Tone { get; set; } = "pink";
+    [Parameter] public string? Detail { get; set; }
+}

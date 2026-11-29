@@ -1,0 +1,83 @@
+@inherits GameComponent
+
+@{
+    var status = BodyMap.Compute(Game.Data.Sessions, GameState.Today);
+    var sel = selected is { } part ? status[part] : null;
+    var fresh = status.Values.Where(s => s.DaysSince is <= 1).Select(s => BodyMap.Name(s.Part)).ToList();
+    var neglected = status.Values.Where(s => s.DaysSince is null or >= 8).Select(s => BodyMap.Name(s.Part)).ToList();
+}
+
+<div class="musclemap @(Compact ? "compact" : "")">
+    <svg viewBox="0 0 420 420" class="body-svg" role="img" aria-label="Muscle map: green means trained recently">
+        @foreach (var (shapes, offset) in Views)
+        {
+            <g transform="@($"translate({offset},0)")">
+                <path d="@BodyShapes.Silhouette" class="body-base" />
+                <ellipse cx="100" cy="30" rx="16" ry="20" class="body-base" />
+                @foreach (var shape in shapes)
+                {
+                    var st = status[shape.Part];
+                    var cls = CssFor(st.DaysSince, shape.Part);
+                    var p = shape.Part;
+                    <path d="@shape.Path" class="@cls" @onclick="() => Select(p)" />
+                    <path d="@shape.Path" class="@cls" transform="translate(200,0) scale(-1,1)" @onclick="() => Select(p)" />
+                }
+            </g>
+        }
+    </svg>
+    <div class="body-labels"><span>FRONT</span><span>BACK</span></div>
+
+    <div class="mm-legend">
+        @foreach (var (css, label) in BodyMap.Legend)
+        {
+            <span class="mm-key"><i class="mm-dot @css"></i>@label</span>
+        }
+    </div>
+
+    @if (sel is not null)
+    {
+        <div class="mm-info">
+            <div class="mm-info-title"><i class="mm-dot @BodyMap.Bucket(sel.DaysSince)"></i>@BodyMap.Name(sel.Part)</div>
+            <div class="muted small">@BodyMap.Status(sel)</div>
+            @if (sel.LastHitBy.Count > 0)
+            {
+                <div class="small">Last hit by: @(string.Join(", ", sel.LastHitBy))</div>
+            }
+        </div>
+    }
+    else if (!Compact)
+    {
+        <div class="mm-info">
+            @if (fresh.Count > 0)
+            {
+                <div class="small"><b class="good">Fresh:</b> @(string.Join(", ", fresh))</div>
+            }
+            @if (neglected.Count > 0)
+            {
+                <div class="small"><b class="bad">Due for some love:</b> @(string.Join(", ", neglected))</div>
+            }
+            <div class="muted small">Tap a muscle for details.</div>
+        </div>
+    }
+    else
+    {
+        <div class="muted small center">Tap a muscle for details</div>
+    }
+</div>
+
+@code {
+    [Parameter] public bool Compact { get; set; }
+
+    private static readonly (IReadOnlyList<MuscleShape> Shapes, int Offset)[] Views =
+    [
+        (BodyShapes.Front, 0),
+        (BodyShapes.Back, 220),
+    ];
+
+    private BodyPart? selected;
+
+    private void Select(BodyPart part) => selected = selected == part ? null : part;
+
+    private string CssFor(int? daysSince, BodyPart part) =>
+        "muscle " + BodyMap.Bucket(daysSince) + (selected == part ? " sel" : "");
+}

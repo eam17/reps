@@ -1,0 +1,58 @@
+@page "/missions"
+@inherits GameComponent
+
+<PageTitle>Missions · Rep City</PageTitle>
+
+@{
+    var sheet = Game.Sheet;
+    int done = MissionBook.All.Count(m => sheet.MissionsDone.ContainsKey(m.Id));
+}
+
+<h1 class="page-title rise">Missions</h1>
+<div class="muted rise">@done of @MissionBook.All.Count passed</div>
+
+<section class="panel rise">
+    <h2 class="section-title">Your goals</h2>
+    <GoalList />
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Challenge</h2>
+    <ChallengeCard />
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Weekly contracts</h2>
+    <ContractList />
+</section>
+
+@foreach (var category in MissionBook.All.GroupBy(m => m.Category))
+{
+    <h2 class="section-title cat">@category.Key</h2>
+    <div class="mission-grid">
+        @foreach (var m in category)
+        {
+            bool passed = sheet.MissionsDone.TryGetValue(m.Id, out var passedOn);
+            var progress = m.Progress(sheet.Agg);
+            <div class="mission @(passed ? "done" : "")">
+                <div class="mission-icon">@(passed ? "🏆" : "🎯")</div>
+                <div class="mission-body">
+                    <div class="mission-row">
+                        <span class="m-title">@m.Title</span>
+                        <span class="m-xp">+@m.RewardXp XP</span>
+                    </div>
+                    <div class="m-desc">@m.Description</div>
+                    @if (passed)
+                    {
+                        <div class="m-done">PASSED · @(Fmt.Date(passedOn, "MMM d, yyyy"))</div>
+                    }
+                    else
+                    {
+                        <div class="bar"><div class="bar-fill" style="width:@(Fmt.Pct(progress.Ratio, 1))%"></div></div>
+                        <div class="m-prog">@progress.Label</div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}

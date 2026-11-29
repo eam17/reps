@@ -1,0 +1,137 @@
+@implements IDisposable
+@inject UiService Ui
+
+@if (r is not null)
+{
+    <div class="mp-overlay" @key="r">
+        <div class="mp-confetti" aria-hidden="true">
+            @for (int i = 0; i < 32; i++)
+            {
+                <i style="@ConfettiStyle(i)"></i>
+            }
+        </div>
+
+        <div class="mp-content">
+            <div class="mp-banner">@r.Banner</div>
+            <div class="mp-respect">RESPECT <span>+@shownXp</span></div>
+            @if (r.RestedXp > 0)
+            {
+                <div class="mp-rested">💤 includes +@r.RestedXp rested bonus</div>
+            }
+
+            @if (r.LevelAfter > r.LevelBefore)
+            {
+                <div class="mp-levelup">
+                    <div class="lvl-burst">LEVEL UP!</div>
+                    <div class="lvl-nums">@r.LevelBefore → <b>@r.LevelAfter</b></div>
+                    @if (r.RankAfter != r.RankBefore)
+                    {
+                        <div class="new-rank">New rank: <b>@r.RankAfter</b></div>
+                    }
+                </div>
+            }
+
+            @if (r.Stats.Count > 0)
+            {
+                <div class="mp-stats">
+                    @foreach (var s in r.Stats)
+                    {
+                        <div class="mp-stat">
+                            <div class="mp-stat-row">
+                                <span>@s.Name</span>
+                                <span class="gain">+@(Fmt.Num(s.After - s.Before))</span>
+                            </div>
+                            <div class="stat-track @s.Tone">
+                                <div class="stat-fill" style="width:@(Fmt.Pct(grown ? s.After : s.Before, 100))%"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            @foreach (var c in r.Callouts)
+            {
+                <div class="mp-callout @c.Tone">@c.Icon @c.Title.ToUpperInvariant()<b>@c.Detail</b></div>
+            }
+            @foreach (var u in r.Unlocks)
+            {
+                <div class="mp-callout unlock">🔓 SKILL UNLOCKED<b>@u</b></div>
+            }
+            @foreach (var m in r.Missions)
+            {
+                <div class="mp-callout mission">🏆 MISSION COMPLETE<b>@m.Title · +@m.RewardXp XP</b></div>
+            }
+            @foreach (var rec in r.Records)
+            {
+                <div class="mp-callout record">📈 NEW RECORD<b>@rec</b></div>
+            }
+
+            <div class="mp-summary">
+                @r.SetsLogged sets · @r.Minutes min
+                @if (r.FullCompletion)
+                {
+                    <span class="full"> · 100% COMPLETE</span>
+                }
+            </div>
+
+            <button class="btn-primary big" @onclick="Close">CONTINUE</button>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly string[] Colors = ["#ff3d8b", "#ff9a3c", "#2de2e6", "#ffd166", "#b06bff", "#52e08a"];
+
+    private CompletionResult? r;
+    private int shownXp;
+    private bool grown;
+
+    protected override void OnInitialized() => Ui.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(async () =>
+    {
+        if (Ui.Celebration is { } result && !ReferenceEquals(result, r))
+        {
+            r = result;
+            shownXp = 0;
+            grown = false;
+            StateHasChanged();
+            await Animate(result);
+        }
+        else if (Ui.Celebration is null && r is not null)
+        {
+            r = null;
+            StateHasChanged();
+        }
+    });
+
+    private async Task Animate(CompletionResult result)
+    {
+        await Task.Delay(650);
+        if (!ReferenceEquals(r, result)) return;
+        grown = true;
+        const int steps = 30;
+        for (int i = 1; i <= steps; i++)
+        {
+            if (!ReferenceEquals(r, result)) return;
+            shownXp = (int)Math.Round(result.XpGained * (i / (double)steps));
+            StateHasChanged();
+            await Task.Delay(33);
+        }
+    }
+
+    private static string ConfettiStyle(int i)
+    {
+        int left = (i * 37 + 11) % 100;
+        int delay = (i * 173) % 1400;
+        int duration = 2400 + (i * 97) % 1600;
+        int size = 6 + (i * 7) % 7;
+        int rotate = (i * 47) % 360;
+        string color = Colors[i % Colors.Length];
+        return $"left:{left}%;width:{size}px;height:{size * 2}px;background:{color};animation-delay:{delay}ms;animation-duration:{duration}ms;transform:rotate({rotate}deg)";
+    }
+
+    private void Close() => Ui.EndCelebration();
+
+    public void Dispose() => Ui.Changed -= OnChanged;
+}

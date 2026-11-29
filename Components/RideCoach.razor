@@ -1,0 +1,143 @@
+@implements IDisposable
+@inject DeviceService Device
+
+@if (!started)
+{
+    <button class="btn-ghost wide ride-start" @onclick="Start">▶ Start guided ride · @BikeCoach.Clock(total)</button>
+    <div class="ride-preview">
+        @foreach (var seg in segments)
+        {
+            <span class="ride-chip @BikeCoach.Css(seg.Zone)" style="flex-grow:@seg.Seconds" title="@seg.Label"></span>
+        }
+    </div>
+}
+else
+{
+    var seg = segments[Math.Min(index, segments.Count - 1)];
+    var next = index + 1 < segments.Count ? segments[index + 1] : null;
+    <div class="ride @BikeCoach.Css(seg.Zone) @(running ? "" : "paused")">
+        <div class="ride-top">
+            <span class="ride-zone">@seg.Label</span>
+            <span class="ride-effort">effort @seg.Effort</span>
+        </div>
+        <div class="ride-clock">@BikeCoach.Clock(segLeft)</div>
+        <div class="ride-hint">@seg.Hint</div>
+        <div class="ride-bar"><div class="ride-fill" style="width:@(Fmt.Pct(elapsed, total))%"></div></div>
+        <div class="ride-meta">
+            <span>@BikeCoach.Clock(elapsed) / @BikeCoach.Clock(total)</span>
+            <span>@(next is null ? "Last segment" : "Next: " + next.Label)</span>
+        </div>
+        <div class="ride-actions">
+            <button class="btn-ghost" @onclick="Toggle">@(running ? "⏸ Pause" : "▶ Resume")</button>
+            <button class="btn-ghost" @onclick="Finish">⏹ Done</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string ExerciseId { get; set; } = "";
+    [Parameter] public int Minutes { get; set; }
+    [Parameter] public bool Sound { get; set; } = true;
+    [Parameter] public EventCallback<int> OnFinished { get; set; }
+
+    private List<RideSegment> segments = new();
+    private int total;
+    private bool started;
+    private bool running;
+    private int elapsed;
+    private int index;
+    private int segLeft;
+    private double banked;          // seconds ridden before the current un-paused stretch
+    private DateTime runStart;
+    private int lastTick = -1;
+    private CancellationTokenSource? cts;
+
+    protected override void OnParametersSet()
+    {
+        if (started) return;
+        segments = BikeCoach.Build(ExerciseId, Minutes);
+        total = BikeCoach.Sum(segments);
+        segLeft = segments.Count > 0 ? segments[0].Seconds : 0;
+    }
+
+    private void Start()
+    {
+        started = true;
+        running = true;
+        runStart = DateTime.UtcNow;
+        _ = Device.UnlockAudio();
+        _ = Device.Go(Sound);
+        cts = new CancellationTokenSource();
+        _ = Loop(cts.Token);
+    }
+
+    private void Toggle()
+    {
+        if (running)
+        {
+            banked += (DateTime.UtcNow - runStart).TotalSeconds;
+            running = false;
+        }
+        else
+        {
+            runStart = DateTime.UtcNow;
+            running = true;
+        }
+    }
+
+    private async Task Loop(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(250, token);
+                if (!running) continue;
+
+                elapsed = (int)(banked + (DateTime.UtcNow - runStart).TotalSeconds);
+                int acc = 0, i = 0;
+                while (i < segments.Count && elapsed >= acc + segments[i].Seconds)
+                {
+                    acc += segments[i].Seconds;
+                    i++;
+                }
+
+                if (i >= segments.Count)
+                {
+                    await Finish();
+                    return;
+                }
+
+                if (i != index)
+                {
+                    index = i;
+                    await Device.Go(Sound);
+                }
+
+                segLeft = acc + segments[i].Seconds - elapsed;
+                if (segLeft <= 3 && segLeft >= 1 && segLeft != lastTick)
+                {
+                    lastTick = segLeft;
+                    await Device.Countdown(Sound);
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task Finish()
+    {
+        if (running) banked += (DateTime.UtcNow - runStart).TotalSeconds;
+        running = false;
+        cts?.Cancel();
+        int minutes = Math.Max(1, (int)Math.Round(banked / 60.0));
+        await InvokeAsync(StateHasChanged);
+        await OnFinished.InvokeAsync(minutes);
+    }
+
+    public void Dispose() => cts?.Cancel();
+}

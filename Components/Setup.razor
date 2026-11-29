@@ -1,0 +1,101 @@
+@inherits GameComponent
+
+<div class="setup">
+    <div class="setup-hero">
+        <div class="logo-big">REP<span>CITY</span></div>
+        <p class="tagline">Your body. Your city. Level up for real.</p>
+    </div>
+
+    <section class="panel rise">
+        <h2 class="section-title">Create your character</h2>
+
+        <label class="field-label" for="callsign">Callsign</label>
+        <input id="callsign" class="text-input" @bind="callsign" @bind:event="oninput" maxlength="20" placeholder="e.g. Ghost" autocomplete="off" />
+
+        <div class="field-label">Pushups — which can you do 5+ clean reps of?</div>
+        <div class="choice-list">
+            @foreach (var e in ExerciseLibrary.ChainOf(ExerciseLibrary.PushChain).Take(5))
+            {
+                <button class="choice @(pushLevel == e.Level ? "on" : "")" @onclick="() => pushLevel = e.Level">
+                    <span>@e.Icon</span> @e.Name
+                </button>
+            }
+        </div>
+
+        <div class="field-label">Pullup bar — where are you at?</div>
+        <div class="choice-list">
+            @foreach (var e in ExerciseLibrary.ChainOf(ExerciseLibrary.PullChain).Take(4))
+            {
+                <button class="choice @(pullLevel == e.Level ? "on" : "")" @onclick="() => pullLevel = e.Level">
+                    <span>@e.Icon</span> @e.Name
+                </button>
+            }
+        </div>
+
+        <div class="field-label">Squats — start with</div>
+        <div class="choice-list">
+            @foreach (var e in ExerciseLibrary.ChainOf(ExerciseLibrary.SquatChain).Take(2))
+            {
+                <button class="choice @(squatLevel == e.Level ? "on" : "")" @onclick="() => squatLevel = e.Level">
+                    <span>@e.Icon</span> @e.Name <small>@e.Equipment</small>
+                </button>
+            }
+        </div>
+
+        <div class="field-label">Workouts per week</div>
+        <div class="chip-row">
+            @foreach (var g in new[] { 2, 3, 4 })
+            {
+                <button class="chip @(goal == g ? "on" : "")" @onclick="() => goal = g">@g×</button>
+            }
+        </div>
+        <p class="muted small">3 is the sweet spot for getting stronger as a beginner. Not sure on a level? Pick the easier one — the app levels you up fast when it's too easy.</p>
+
+        <button class="btn-primary big pulse" @onclick="Start" disabled="@busy">START THE GAME ▶</button>
+    </section>
+
+    <details class="panel restore rise">
+        <summary>Already playing on another device? Restore your progress</summary>
+        <h3 class="sub-title">From GitHub sync</h3>
+        <SyncPanel Expanded="false" />
+        <h3 class="sub-title">From a backup file</h3>
+        <label class="btn-ghost wide file-btn">
+            ⬆ Choose backup file (.json)
+            <InputFile OnChange="ImportFile" accept=".json,application/json" />
+        </label>
+    </details>
+</div>
+
+@code {
+    private string callsign = "";
+    private int pushLevel = 3;
+    private int pullLevel = 3;
+    private int squatLevel = 1;
+    private int goal = 3;
+    private bool busy;
+
+    private async Task ImportFile(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var stream = e.File.OpenReadStream(10_000_000);
+            using var reader = new StreamReader(stream);
+            if (await Game.ImportJson(await reader.ReadToEndAsync()))
+                Ui.Notify("WELCOME BACK", $"{Game.Data.Sessions.Count} workouts restored", "green");
+            else
+                Ui.Notify("IMPORT FAILED", "That file isn't a Rep City backup.", "orange");
+        }
+        catch (Exception ex)
+        {
+            Ui.Notify("IMPORT FAILED", ex.Message, "orange");
+        }
+    }
+
+    private async Task Start()
+    {
+        busy = true;
+        await Device.UnlockAudio();
+        await Game.CreateProfile(callsign, pushLevel, pullLevel, squatLevel, goal);
+        Ui.Notify("WELCOME TO REP CITY", "Your first mission is waiting.", "gold");
+    }
+}

@@ -1,0 +1,202 @@
+@page "/settings"
+@inherits GameComponent
+
+<PageTitle>Settings · Rep City</PageTitle>
+
+@{
+    var p = Game.Profile!;
+}
+
+<h1 class="page-title rise">Settings</h1>
+
+<section class="panel rise">
+    <label class="field-label" for="callsign">Callsign</label>
+    <input id="callsign" class="text-input" value="@p.Callsign" @onchange="SetName" maxlength="20" autocomplete="off" />
+
+    <div class="field-label">Weekly workout goal</div>
+    <div class="chip-row">
+        @foreach (var g in new[] { 2, 3, 4, 5 })
+        {
+            <button class="chip @(p.WeeklyGoal == g ? "on" : "")" @onclick="() => SetGoal(g)">@g / week</button>
+        }
+    </div>
+
+    <div class="field-label">Rest between sets (heavier, low-rep work likes 90–120s)</div>
+    <div class="chip-row">
+        @foreach (var r in new[] { 60, 90, 120, 150 })
+        {
+            <button class="chip @(p.RestSeconds == r ? "on" : "")" @onclick="() => SetRest(r)">@r s</button>
+        }
+    </div>
+
+    <div class="field-label">Bike distance unit</div>
+    <div class="chip-row">
+        @foreach (var u in new[] { "mi", "km" })
+        {
+            <button class="chip @(p.DistanceUnit == u ? "on" : "")" @onclick="() => SetUnit(u)">@u</button>
+        }
+    </div>
+
+    <label class="toggle">
+        <input type="checkbox" checked="@p.Sound" @onchange="ToggleSound" />
+        <span>Sounds (rest timer, ride coach, mission jingle)</span>
+    </label>
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Sync & cloud backup</h2>
+    <SyncPanel />
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Backup</h2>
+    <p class="muted small">
+        Your data lives only in this browser on this device. Updating or changing the app keeps it (same web address),
+        but clearing site data, switching browsers or getting a new phone doesn't. Back up now and then.
+    </p>
+    <div class="muted small">Last backup: <b>@(p.LastBackupUtc is { } b ? b.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : "never")</b></div>
+    <button class="btn-primary big" @onclick="Share">💾 Back up now (Files, Drive, email…)</button>
+    <button class="btn-ghost wide" @onclick="Export">⬇ Download backup (.json)</button>
+    <button class="btn-ghost wide" @onclick="ExportCsv">📊 Export workout log (.csv for spreadsheets)</button>
+    <label class="btn-ghost wide file-btn">
+        ⬆ Restore from backup
+        <InputFile OnChange="Import" accept=".json,application/json" />
+    </label>
+    @if (Game.HadUnreadableData)
+    {
+        <button class="btn-danger-ghost wide" @onclick="DownloadUnreadable">Download unreadable saved data</button>
+    }
+    <p class="muted tiny">Restoring replaces what's on this device (a snapshot of the current data is kept in browser storage first).</p>
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">How the coach works</h2>
+    <ul class="how">
+        <li><b>48-hour rule.</b> Push, pull and legs each need about 2 days before training them hard again. Core recovers in 1. Today's plan only uses what's recovered.</li>
+        <li><b>Skill paths.</b> Pushups, pullups and squats each have a ladder. Hit the top of the rep range on 2+ sets and you unlock the next rung.</li>
+        <li><b>Progression.</b> Low rep ranges. Each time you hit your target it goes up by 1 rep; hit the top of the range and you move to a harder variation (heavier, one-sided, slower, or a tougher bodyweight lever). "Easy" ratings speed it up, "Too hard" holds it.</li>
+        <li><b>Comebacks.</b> 4+ days off trims the workout; 8+ trims more; a month+ drops you one rung for the first session back.</li>
+        <li><b>Rest days.</b> 3 strength days in a row, or your weekly goal already hit, and the coach suggests recovery. You can override it. Every rest day adds +25% XP to your next workout (up to +100%).</li>
+        <li><b>No streaks.</b> Goal weeks are counted in total, not in a row. Nothing in this app can "break".</li>
+        <li><b>Stats.</b> Strength, Cardio and Focus grow as you train and slowly fade if you skip a muscle group for 5+ days — and come back at 2× speed.</li>
+        <li><b>Bike without HR.</b> Rides use effort 1–10 and the talk test. Log distance + resistance when you can; same effort, more distance = fitter.</li>
+        <li><b>Tests & challenges.</b> The Proving Ground test sets your goals every 4 weeks. Challenges (like 100 Pushups) add 5 climbing sets every other day.</li>
+    </ul>
+</section>
+
+<section class="panel danger rise">
+    <h2 class="section-title">Danger zone</h2>
+    @if (confirmReset)
+    {
+        <p>This wipes every workout, stat and mission on this device and disconnects sync (your GitHub copy is left alone). A copy is kept in browser storage, but export first if you care about it.</p>
+        <div class="modal-actions">
+            <button class="btn-ghost" @onclick="() => confirmReset = false">Cancel</button>
+            <button class="btn-danger" @onclick="Reset">Wipe everything</button>
+        </div>
+    }
+    else
+    {
+        <button class="btn-danger-ghost wide" @onclick="() => confirmReset = true">Reset game</button>
+    }
+</section>
+
+<p class="muted small center">Rep City · stored locally · no account needed</p>
+
+@code {
+    private bool confirmReset;
+
+    private async Task SetName(ChangeEventArgs e)
+    {
+        var name = e.Value?.ToString()?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        Game.Profile!.Callsign = name;
+        await Game.SaveAsync();
+    }
+
+    private async Task SetGoal(int goal)
+    {
+        Game.Profile!.WeeklyGoal = goal;
+        await Game.SaveAsync();
+    }
+
+    private async Task SetRest(int seconds)
+    {
+        Game.Profile!.RestSeconds = seconds;
+        await Game.SaveAsync();
+    }
+
+    private async Task ToggleSound(ChangeEventArgs e)
+    {
+        Game.Profile!.Sound = e.Value is bool b ? b : !Game.Profile.Sound;
+        await Game.SaveAsync();
+        if (Game.Profile.Sound)
+        {
+            await Device.UnlockAudio();
+            await Device.Beep(true);
+        }
+    }
+
+    private string BackupName => $"repcity-backup-{Fmt.Key(GameState.Today)}.json";
+
+    private async Task Share()
+    {
+        var how = await Device.ShareFile(BackupName, Game.ExportJson());
+        if (how == "cancelled") return;
+        await Game.MarkBackedUp();
+        Ui.Notify("BACKUP SAVED", how == "shared" ? "Saved via the share sheet." : BackupName, "green");
+    }
+
+    private async Task Export()
+    {
+        await Device.Download(BackupName, Game.ExportJson());
+        await Game.MarkBackedUp();
+        Ui.Notify("BACKUP SAVED", BackupName, "green");
+    }
+
+    private async Task ExportCsv()
+    {
+        var name = $"repcity-log-{Fmt.Key(GameState.Today)}.csv";
+        await Device.ShareFile(name, Game.ExportCsv(), "text/csv");
+    }
+
+    private async Task DownloadUnreadable()
+    {
+        var raw = await Game.ReadUnreadableAsync();
+        if (string.IsNullOrEmpty(raw)) return;
+        await Device.Download("repcity-unreadable.json", raw);
+    }
+
+    private async Task SetUnit(string unit)
+    {
+        Game.Profile!.DistanceUnit = unit;
+        await Game.SaveAsync();
+    }
+
+    private async Task Import(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var stream = e.File.OpenReadStream(10_000_000);
+            using var reader = new StreamReader(stream);
+            var json = await reader.ReadToEndAsync();
+            if (await Game.ImportJson(json))
+                Ui.Notify("BACKUP RESTORED", $"{Game.Data.Sessions.Count} workouts loaded", "green");
+            else
+                Ui.Notify("IMPORT FAILED", "That file isn't a Rep City backup.", "orange");
+        }
+        catch (Exception ex)
+        {
+            Ui.Notify("IMPORT FAILED", ex.Message, "orange");
+        }
+    }
+
+    [Inject] private SyncService Sync { get; set; } = default!;
+
+    private async Task Reset()
+    {
+        confirmReset = false;
+        await Sync.Disconnect(); // otherwise the next sync would bring everything back
+        await Game.ResetAll();
+        Nav.NavigateTo("");
+    }
+}

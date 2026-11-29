@@ -1,0 +1,683 @@
+@page "/workout"
+@inherits GameComponent
+
+<PageTitle>Mission · Rep City</PageTitle>
+
+@if (Active is null)
+{
+    <section class="panel empty rise">
+        <p>No mission running.</p>
+        <button class="btn-primary" @onclick="GoHome">Back to Today</button>
+    </section>
+}
+else
+{
+    var item = Current;
+    var def = CurrentDef;
+
+    <div class="wo-head">
+        <div>
+            <div class="eyebrow">Mission · <span class="heat-inline">@(new string('★', Math.Clamp(Active.Heat, 1, 5)))</span></div>
+            <h1 class="page-title">@Active.Title</h1>
+        </div>
+        <div class="wo-clock">⏱ @Elapsed()</div>
+    </div>
+
+    <div class="wo-dots">
+        @for (int i = 0; i < Active.Items.Count; i++)
+        {
+            int idx = i;
+            var it = Active.Items[i];
+            <button class="dot @(idx == Active.Current ? "cur" : "") @(it.Finished ? (it.Skipped ? "skip" : "done") : "")"
+                    @onclick="() => Go(idx)" aria-label="@($"Exercise {idx + 1}")"></button>
+        }
+        <button class="dot add" @onclick="OpenAdd" aria-label="Add exercise">+</button>
+    </div>
+
+    @if (item is not null && def is not null)
+    {
+        bool bike = ExerciseLibrary.IsBike(def);
+        bool maxSet = !item.Finished && item.IsMaxSet(item.Done.Count);
+        int setTarget = item.TargetFor(item.Done.Count);
+        string works = BodyMap.Describe(def.Id);
+
+        <section class="ex-card @(item.Tag is not null ? "challenge-card" : "")" @key="@($"{Active.Current}:{item.ExerciseId}")">
+            <div class="ex-top">
+                <span class="ex-ico">@def.Icon</span>
+                <div class="ex-titles">
+                    <div class="ex-name">@def.Name</div>
+                    <div class="ex-equip">@def.Equipment</div>
+                </div>
+                @if (item.Tag is not null)
+                {
+                    <span class="tag gold">CHALLENGE</span>
+                }
+                else if (def.Chain is not null)
+                {
+                    <span class="tag">@(ExerciseLibrary.ChainName(def.Chain).Replace(" Path", "") + " L" + def.Level)</span>
+                }
+            </div>
+
+            @if (works.Length > 0)
+            {
+                <div class="ex-works">🎯 @works</div>
+            }
+
+            <details class="ex-cue">
+                <summary>How to do it</summary>
+                <p>@def.Cue</p>
+            </details>
+
+            @if (bike && def.Zone is not null)
+            {
+                <div class="zone-chip">🫁 @def.Zone</div>
+            }
+
+            @if (item.Note is not null && item.Note != def.Zone)
+            {
+                <div class="plan-note">@item.Note</div>
+            }
+
+            <div class="ex-progress">
+                @if (bike)
+                {
+                    <span>Target <b>@item.Target min</b></span>
+                }
+                else if (item.Done.Count >= item.Sets)
+                {
+                    <span><b>@item.Done.Count</b> sets done</span>
+                    <span>Target <b>@def.Format(item.Target)</b></span>
+                }
+                else
+                {
+                    <span>Set <b>@(item.Done.Count + 1)</b> of @item.Sets</span>
+                    <span>@(maxSet ? "MAX · at least " : "Target ")<b>@def.Format(setTarget)</b></span>
+                }
+            </div>
+
+            @if (maxSet)
+            {
+                <div class="max-banner">🔥 MAX SET — go until your form breaks</div>
+            }
+
+            @if (item.Finished && !item.Skipped)
+            {
+                <div class="ex-cleared">✓ CLEARED</div>
+            }
+
+            @if (bike && !item.Finished)
+            {
+                <RideCoach ExerciseId="@def.Id" Minutes="@item.Target" Sound="@Sound" OnFinished="RideFinished" />
+            }
+
+            <div class="stepper">
+                <button class="step-btn" @onclick="() => Bump(-StepSize(def))" aria-label="Less">−</button>
+                <div class="step-val">
+                    <div class="step-num">@value</div>
+                    <div class="step-unit">@(def.Unit + (def.PerSide ? " / side" : ""))</div>
+                </div>
+                <button class="step-btn" @onclick="() => Bump(StepSize(def))" aria-label="More">+</button>
+            </div>
+
+            @if (def.Measure == Measure.Seconds)
+            {
+                <button class="btn-ghost wide @(swRunning ? "running" : "")" @onclick="ToggleStopwatch">
+                    @(swRunning ? $"⏹ Stop timer · {SwSeconds}s" : "⏱ Start timer")
+                </button>
+            }
+
+            @if (bike && !def.Warmup)
+            {
+                <div class="bike-fields">
+                    <label>
+                        <span>Distance (@Unit) · optional</span>
+                        <input class="text-input" type="number" inputmode="decimal" step="0.01" min="0" @bind="item.Distance" @bind:after="SaveActive" />
+                    </label>
+                    <label>
+                        <span>Resistance · optional</span>
+                        <input class="text-input" type="number" inputmode="numeric" min="0" @bind="item.Resistance" @bind:after="SaveActive" />
+                    </label>
+                </div>
+                <div class="field-label">How hard did it feel overall? (effort 1–10)</div>
+                <div class="rpe-row">
+                    @for (int r = 2; r <= 10; r++)
+                    {
+                        int rpe = r;
+                        <button class="rpe @(item.Rpe == rpe ? "on" : "") @RpeCss(rpe)" @onclick="() => SetRpe(item, rpe)">@rpe</button>
+                    }
+                </div>
+            }
+
+            <button class="btn-primary big log-btn" @onclick="LogSet">
+                @(LogLabel(item, def))
+                @foreach (var p in pops)
+                {
+                    <span class="xp-pop" @key="p.Id">@p.Text</span>
+                }
+            </button>
+
+            @if (item.Done.Count > 0)
+            {
+                <div class="done-sets">
+                    @for (int i = 0; i < item.Done.Count; i++)
+                    {
+                        int v = item.Done[i];
+                        <span class="set-chip @(v >= item.TargetFor(i) ? "hit" : "")">@v</span>
+                    }
+                    <button class="link-btn" @onclick="UndoSet">undo last</button>
+                </div>
+            }
+
+            <div class="ex-actions">
+                <button class="btn-ghost" @onclick="Prev" disabled="@(Active.Current == 0)">◀</button>
+                <button class="btn-ghost" @onclick="OpenSwap">⇄ Swap</button>
+                <button class="btn-ghost" @onclick="Skip" disabled="@item.Finished">Skip</button>
+                <button class="btn-ghost" @onclick="Next" disabled="@(Active.Current >= Active.Items.Count - 1)">▶</button>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="panel empty">
+            <p>Freestyle mode — add the exercises you did.</p>
+            <button class="btn-primary" @onclick="OpenAdd">＋ Add exercise</button>
+        </section>
+    }
+
+    <div class="wo-footer">
+        <button class="btn-danger-ghost" @onclick="() => confirmQuit = true">Abandon</button>
+        <button class="btn-primary" @onclick="() => finishing = true">FINISH 🏁</button>
+    </div>
+
+    @if (resting)
+    {
+        <div class="rest">
+            <div class="rest-ring-wrap">
+                <svg viewBox="0 0 120 120" class="rest-ring">
+                    <circle cx="60" cy="60" r="52" class="ring-bg" />
+                    <circle cx="60" cy="60" r="52" class="ring-fg" style="stroke-dashoffset:@RingOffset()" />
+                </svg>
+                <div class="rest-center">
+                    <div class="rest-label">REST</div>
+                    <div class="rest-num">@restLeft</div>
+                </div>
+            </div>
+            <div class="rest-side">
+                <div class="rest-next">Up next: <b>@(def?.Name ?? "—")</b></div>
+                <div class="rest-actions">
+                    <button class="btn-ghost" @onclick="() => AddRest(15)">+15s</button>
+                    <button class="btn-ghost" @onclick="StopRest">Skip rest</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (finishing)
+    {
+        <div class="modal-backdrop">
+            <div class="modal">
+                @if (TotalDone == 0)
+                {
+                    <h3>Nothing logged yet</h3>
+                    <p class="muted">Log at least one set to pass the mission.</p>
+                    <div class="modal-actions">
+                        <button class="btn-primary" @onclick="() => finishing = false">Keep going</button>
+                    </div>
+                }
+                else
+                {
+                    <h3>How hard was that?</h3>
+                    <p class="muted">This tunes your next workouts.</p>
+                    @if (Active.Items.Any(i => !i.Finished))
+                    {
+                        <p class="plan-note">Some sets aren't done yet — that's OK, finishing now still counts.</p>
+                    }
+                    <div class="effort-list">
+                        <button class="effort easy" @onclick="() => Finish(Effort.Easy)">😎 Easy<small>Could've done more</small></button>
+                        <button class="effort right" @onclick="() => Finish(Effort.JustRight)">💪 Just right<small>Challenging but doable</small></button>
+                        <button class="effort hard" @onclick="() => Finish(Effort.TooHard)">🥵 Too hard<small>Struggled to finish</small></button>
+                    </div>
+                    <button class="link-btn" @onclick="() => finishing = false">Not done yet</button>
+                }
+            </div>
+        </div>
+    }
+
+    @if (confirmQuit)
+    {
+        <div class="modal-backdrop">
+            <div class="modal">
+                <h3>Abandon mission?</h3>
+                <p class="muted">Sets from this workout won't be saved.</p>
+                <div class="modal-actions">
+                    <button class="btn-ghost" @onclick="() => confirmQuit = false">Keep going</button>
+                    <button class="btn-danger" @onclick="Abandon">Abandon</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (pickerMode is not null)
+    {
+        <div class="modal-backdrop" @onclick="ClosePicker">
+            <div class="modal sheet" @onclick:stopPropagation="true">
+                <div class="modal-head">
+                    <h3>@(pickerMode == "swap" ? "Swap exercise" : "Add exercise")</h3>
+                    <button class="link-btn" @onclick="ClosePicker">close</button>
+                </div>
+                <div class="picker-list">
+                    @foreach (var group in PickerGroups())
+                    {
+                        <div class="picker-group">@Fmt.Group(group.Key) <small>@Fmt.GroupDetail(group.Key)</small></div>
+                        @foreach (var e in group)
+                        {
+                            <button class="picker-item" @onclick="() => Pick(e)">
+                                <span class="pi-ico">@e.Icon</span>
+                                <span class="pi-name">@e.Name @(e.Chain is not null ? $"· L{e.Level}" : "")</span>
+                                <span class="pi-meta">@e.Equipment</span>
+                            </button>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private sealed record Pop(int Id, string Text);
+
+    private readonly List<Pop> pops = new();
+    private readonly CancellationTokenSource cts = new();
+    private int popId;
+    private int value;
+    private string? syncedKey;
+
+    private bool resting;
+    private int restLeft;
+    private int restTotal = 1;
+    private DateTime restEnd;
+
+    private bool swRunning;
+    private bool swBeeped;
+    private DateTime swStart;
+
+    private bool finishing;
+    private bool confirmQuit;
+    private string? pickerMode; // "add" | "swap" | null
+
+    private ActiveWorkout? Active => Game.Data.Active;
+
+    private ActiveItem? Current =>
+        Active is { } a && a.Current >= 0 && a.Current < a.Items.Count ? a.Items[a.Current] : null;
+
+    private ExerciseDef? CurrentDef => Current is { } c ? ExerciseLibrary.Find(c.ExerciseId) : null;
+
+    private int TotalDone => Active?.Items.Sum(i => i.Done.Count) ?? 0;
+
+    private int SwSeconds => swRunning ? Math.Max(0, (int)(DateTime.UtcNow - swStart).TotalSeconds) : 0;
+
+    private bool Sound => Game.Profile?.Sound ?? true;
+
+    private string Unit => Game.Profile?.DistanceUnit ?? "mi";
+
+    private static string RpeCss(int rpe) => rpe <= 4 ? "easy" : rpe <= 6 ? "steady" : rpe <= 8 ? "hard" : "max";
+
+    private Task SaveActive() => Game.SaveActiveAsync();
+
+    private async Task SetRpe(ActiveItem item, int rpe)
+    {
+        item.Rpe = rpe;
+        await Game.SaveActiveAsync();
+    }
+
+    private async Task RideFinished(int minutes)
+    {
+        value = minutes;
+        Ui.Notify("RIDE COMPLETE", "Add distance and effort if you like, then log it.", "green");
+        await Game.SaveActiveAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        SyncValue();
+        _ = Tick(cts.Token);
+        if (Active is not null)
+            await Device.WakeLock(true);
+    }
+
+    // ── Ticker: clock, rest countdown, stopwatch ─────────────────────
+
+    private async Task Tick(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(500, token);
+
+                if (resting)
+                {
+                    restLeft = Math.Max(0, (int)Math.Ceiling((restEnd - DateTime.UtcNow).TotalSeconds));
+                    if (restLeft <= 0)
+                    {
+                        resting = false;
+                        await Device.RestDone(Sound);
+                    }
+                }
+
+                if (swRunning && !swBeeped && Current is { } item && SwSeconds >= item.Target)
+                {
+                    swBeeped = true;
+                    await Device.Beep(Sound);
+                    await Device.Vibrate(80);
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private string Elapsed()
+    {
+        if (Active is null) return "0:00";
+        var t = DateTime.UtcNow - Active.StartedUtc;
+        if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        return t.TotalHours >= 1
+            ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}"
+            : $"{t.Minutes}:{t.Seconds:00}";
+    }
+
+    private string RingOffset()
+    {
+        const double circumference = 326.73;
+        double used = restTotal <= 0 ? 1 : 1 - restLeft / (double)restTotal;
+        return (circumference * Math.Clamp(used, 0, 1)).ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
+    // ── Value entry ──────────────────────────────────────────────────
+
+    private void SyncValue()
+    {
+        if (Active is null || Current is not { } item) return;
+        var key = $"{Active.Current}:{item.ExerciseId}";
+        if (key == syncedKey) return;
+        syncedKey = key;
+        value = item.SetTargets is { Count: > 0 } && !item.Finished
+            ? item.TargetFor(item.Done.Count)
+            : item.Done.Count > 0 ? item.Done[^1] : item.TargetFor(0);
+        swRunning = false;
+    }
+
+    private static int StepSize(ExerciseDef def) => def.Measure == Measure.Seconds ? 5 : 1;
+
+    private void Bump(int delta) => value = Math.Max(0, value + delta);
+
+    private void ToggleStopwatch()
+    {
+        if (swRunning)
+        {
+            value = SwSeconds;
+            swRunning = false;
+        }
+        else
+        {
+            swStart = DateTime.UtcNow;
+            swRunning = true;
+            swBeeped = false;
+            _ = Device.UnlockAudio();
+        }
+    }
+
+    private static string LogLabel(ActiveItem item, ExerciseDef def) =>
+        item.Finished && !item.Skipped ? "LOG EXTRA SET"
+        : def.Measure == Measure.Minutes ? "LOG RIDE ✓"
+        : "LOG SET ✓";
+
+    // ── Actions ──────────────────────────────────────────────────────
+
+    private async Task LogSet()
+    {
+        if (Active is null || Current is not { } item || CurrentDef is not { } def) return;
+
+        if (swRunning)
+        {
+            value = SwSeconds;
+            swRunning = false;
+        }
+
+        if (value <= 0)
+        {
+            Ui.Notify("NOTHING TO LOG", $"Set a number of {def.Unit} first.", "orange");
+            return;
+        }
+
+        int previousBest = Game.Sheet.Best.TryGetValue(def.Id, out var pb) ? pb : -1;
+        int bestToday = Active.Items.Where(i => i.ExerciseId == def.Id).SelectMany(i => i.Done).DefaultIfEmpty(-1).Max();
+
+        item.Skipped = false;
+        item.Done.Add(value);
+
+        _ = Device.UnlockAudio();
+        _ = Device.Vibrate(35);
+        _ = Device.WakeLock(true);
+
+        ShowPop(def.Measure == Measure.Minutes ? $"+{value * 3} XP" : "+10 XP");
+
+        if (!def.Warmup && previousBest >= 0 && value > previousBest && value > bestToday)
+            Ui.Notify("NEW RECORD", $"{def.Name}: {def.Format(value)}", "gold");
+
+        if (item.Done.Count == item.Sets)
+        {
+            int next = NextUnfinished();
+            if (next >= 0)
+            {
+                Active.Current = next;
+                SyncValue();
+            }
+        }
+        else if (item.SetTargets is { Count: > 0 } && !item.Finished)
+        {
+            value = item.TargetFor(item.Done.Count);
+        }
+
+        await Game.SaveActiveAsync();
+
+        if (Active.Items.All(i => i.Finished))
+        {
+            StopRest();
+            Ui.Notify("ALL SETS CLEARED", "Hit FINISH to pass the mission.", "green");
+            finishing = true;
+        }
+        else if (def.Measure != Measure.Minutes)
+        {
+            StartRest(item.RestSeconds ?? Game.Profile?.RestSeconds ?? 90);
+        }
+    }
+
+    private async Task UndoSet()
+    {
+        if (Current is not { } item || item.Done.Count == 0) return;
+        value = item.Done[^1];
+        item.Done.RemoveAt(item.Done.Count - 1);
+        await Game.SaveActiveAsync();
+    }
+
+    private async Task Skip()
+    {
+        if (Current is not { } item) return;
+        item.Skipped = true;
+        int next = NextUnfinished();
+        if (next >= 0) Active!.Current = next;
+        SyncValue();
+        await Game.SaveActiveAsync();
+    }
+
+    private Task Prev() => Go((Active?.Current ?? 0) - 1);
+
+    private Task Next() => Go((Active?.Current ?? 0) + 1);
+
+    private async Task Go(int index)
+    {
+        if (Active is null || index < 0 || index >= Active.Items.Count) return;
+        Active.Current = index;
+        SyncValue();
+        await Game.SaveActiveAsync();
+    }
+
+    private int NextUnfinished()
+    {
+        var items = Active!.Items;
+        for (int k = 1; k <= items.Count; k++)
+        {
+            int i = (Active.Current + k) % items.Count;
+            if (!items[i].Finished) return i;
+        }
+        return -1;
+    }
+
+    // ── Rest timer ───────────────────────────────────────────────────
+
+    private void StartRest(int seconds)
+    {
+        restTotal = seconds;
+        restEnd = DateTime.UtcNow.AddSeconds(seconds);
+        restLeft = seconds;
+        resting = true;
+    }
+
+    private void AddRest(int seconds)
+    {
+        restEnd = restEnd.AddSeconds(seconds);
+        restTotal += seconds;
+        restLeft = Math.Max(0, (int)Math.Ceiling((restEnd - DateTime.UtcNow).TotalSeconds));
+    }
+
+    private void StopRest() => resting = false;
+
+    // ── XP pop animation ─────────────────────────────────────────────
+
+    private void ShowPop(string text)
+    {
+        var pop = new Pop(++popId, text);
+        pops.Add(pop);
+        _ = RemovePopLater(pop);
+    }
+
+    private async Task RemovePopLater(Pop pop)
+    {
+        await Task.Delay(1100);
+        pops.Remove(pop);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // ── Exercise picker (add / swap) ─────────────────────────────────
+
+    private void OpenAdd() => pickerMode = "add";
+
+    private void OpenSwap() => pickerMode = "swap";
+
+    private void ClosePicker() => pickerMode = null;
+
+    private IEnumerable<IGrouping<Muscle, ExerciseDef>> PickerGroups()
+    {
+        var all = ExerciseLibrary.All.Where(e => !e.Warmup && !e.Hidden);
+        if (pickerMode == "swap" && CurrentDef is { } def)
+            all = all.Where(e => e.Group == def.Group && e.Id != def.Id);
+        return all.GroupBy(e => e.Group);
+    }
+
+    private async Task Pick(ExerciseDef def)
+    {
+        if (Active is null) return;
+        var suggestion = Game.Suggest(def);
+
+        if (pickerMode == "swap" && Current is { } item)
+        {
+            if (item.Done.Count == 0)
+            {
+                item.SetTargets = null;
+                item.LastSetMax = false;
+                item.Tag = null;
+                item.RestSeconds = null;
+                item.ExerciseId = def.Id;
+                item.Target = suggestion.Target;
+                item.Note = suggestion.Note;
+                item.Skipped = false;
+                if (def.Measure == Measure.Minutes) item.Sets = 1;
+            }
+            else
+            {
+                // keep the sets already logged, put the remaining sets on the new exercise
+                int remaining = Math.Max(1, item.Sets - item.Done.Count);
+                item.Sets = item.Done.Count;
+                Active.Items.Insert(Active.Current + 1, new ActiveItem
+                {
+                    ExerciseId = def.Id,
+                    Sets = def.Measure == Measure.Minutes ? 1 : remaining,
+                    Target = suggestion.Target,
+                    Note = suggestion.Note
+                });
+                Active.Current++;
+            }
+        }
+        else
+        {
+            Active.Items.Add(new ActiveItem
+            {
+                ExerciseId = def.Id,
+                Sets = suggestion.Sets,
+                Target = suggestion.Target,
+                Note = suggestion.Note
+            });
+            Active.Current = Active.Items.Count - 1;
+        }
+
+        pickerMode = null;
+        syncedKey = null;
+        SyncValue();
+        await Game.SaveActiveAsync();
+    }
+
+    // ── Finish / abandon ─────────────────────────────────────────────
+
+    private async Task Finish(Effort effort)
+    {
+        finishing = false;
+        resting = false;
+        cts.Cancel();
+        bool sound = Sound;
+
+        var result = await Game.FinishWorkout(effort);
+        _ = Device.WakeLock(false);
+
+        if (result is not null)
+        {
+            Ui.Celebrate(result);
+            await Device.Jingle(sound);
+            await Device.Vibrate(200);
+        }
+        Nav.NavigateTo("");
+    }
+
+    private async Task Abandon()
+    {
+        confirmQuit = false;
+        cts.Cancel();
+        await Game.AbandonWorkout();
+        _ = Device.WakeLock(false);
+        Nav.NavigateTo("");
+    }
+
+    private void GoHome() => Nav.NavigateTo("");
+
+    public override void Dispose()
+    {
+        cts.Cancel();
+        _ = Device.WakeLock(false);
+        base.Dispose();
+    }
+}

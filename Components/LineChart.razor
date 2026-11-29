@@ -1,0 +1,136 @@
+@using System.Text
+
+@if (Metric is null || Metric.Points.Count == 0)
+{
+    <div class="chart-empty">No data yet — log a few workouts and your progress shows up here.</div>
+}
+else
+{
+    var layout = Build(Metric);
+    <svg viewBox="0 0 @W @H" class="chart tone-@Metric.Tone" @key="Metric.Id" role="img" aria-label="@($"{Metric.Name} over time")">
+        <defs>
+            <linearGradient id="@gid" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" class="stop-top" />
+                <stop offset="100%" class="stop-bottom" />
+            </linearGradient>
+        </defs>
+
+        @foreach (var g in layout.Grid)
+        {
+            <g>
+                <line x1="@(F(L))" x2="@(F(W - R))" y1="@(F(g.Y))" y2="@(F(g.Y))" class="chart-grid" />
+                <text x="@(F(L - 6))" y="@(F(g.Y + 3))" class="chart-axis" text-anchor="end">@g.Label</text>
+            </g>
+        }
+
+        @if (layout.GoalY is { } gy)
+        {
+            <g>
+                <line x1="@(F(L))" x2="@(F(W - R))" y1="@(F(gy))" y2="@(F(gy))" class="chart-goal" />
+                <text x="@(F(L + 3))" y="@(F(gy - 4))" class="chart-goal-label" text-anchor="start">@(Metric.GoalLabel ?? "goal") @(Num(Metric.Goal ?? 0))</text>
+            </g>
+        }
+
+        @if (layout.Points.Count > 1)
+        {
+            <g>
+                <path d="@layout.Area" fill="url(#@gid)" class="chart-area" />
+                <path d="@layout.Line" class="chart-line" pathLength="1" />
+            </g>
+        }
+
+        @for (int i = 0; i < layout.Points.Count; i++)
+        {
+            var p = layout.Points[i];
+            bool last = i == layout.Points.Count - 1;
+            <circle cx="@(F(p.X))" cy="@(F(p.Y))" r="@(last ? "5" : "3")" class="chart-dot @(p.Source.Note is not null ? "noted" : "") @(last ? "last" : "")" style="animation-delay:@(Math.Min(1200, i * 60))ms">
+                <title>@(Fmt.Date(p.Source.Date)): @(Num(p.Source.Value)) @Metric.Unit @p.Source.Note</title>
+            </circle>
+        }
+
+        <g class="chart-labels">
+            <text x="@(F(Math.Min(layout.Points[^1].X, W - R - 2)))" y="@(F(layout.Points[^1].Y - 10))" class="chart-value" text-anchor="@(layout.Points.Count == 1 ? "middle" : "end")">@(Num(layout.Points[^1].Source.Value))</text>
+
+            <text x="@(F(L))" y="@(F(H - 6))" class="chart-axis" text-anchor="start">@(Fmt.Date(Metric.Points[0].Date))</text>
+        </g>
+
+        @if (Metric.Points.Count > 1)
+        {
+            <g>
+                <text x="@(F(W - R))" y="@(F(H - 6))" class="chart-axis" text-anchor="end">@(Fmt.Date(Metric.Points[^1].Date))</text>
+            </g>
+        }
+    </svg>
+
+    <div class="chart-summary">
+        <span>Latest <b>@(Num(Latest)) @Metric.Unit</b></span>
+        <span>Best <b>@(Num(Best))</b></span>
+        @if (Metric.Points.Count > 1)
+        {
+            <span class="@(Change > 0 ? "good" : Change < 0 ? "bad" : "")">@(Change >= 0 ? "+" : "")@(Num(Change)) since @(Fmt.Date(Metric.Points[0].Date))</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Metric? Metric { get; set; }
+
+    private double Latest => Metric!.Points[^1].Value;
+    private double Best => Metric!.Points.Max(p => p.Value);
+    private double Change => Latest - Metric!.Points[0].Value;
+
+    private const double W = 320, H = 180, L = 38, R = 14, T = 18, B = 26;
+    private readonly string gid = "grad" + Guid.NewGuid().ToString("N")[..8];
+
+    private sealed record PlotPoint(double X, double Y, ChartPoint Source);
+    private sealed record GridLine(double Y, string Label);
+    private sealed record ChartLayout(List<PlotPoint> Points, List<GridLine> Grid, string Line, string Area, double? GoalY);
+
+    private ChartLayout Build(Metric m)
+    {
+        var values = m.Points.Select(p => p.Value).ToList();
+        double max = Math.Max(values.Max(), m.Goal ?? double.MinValue);
+        double min = Math.Min(values.Min(), m.Goal ?? double.MaxValue);
+
+        double yMin = m.ZeroBased ? 0 : Math.Floor(min * 0.9);
+        double yMax = NiceCeil(Math.Max(max * 1.1, yMin + 1));
+        double plotW = W - L - R, plotH = H - T - B;
+
+        int d0 = m.Points[0].Date.DayNumber, d1 = m.Points[^1].Date.DayNumber;
+        double X(DateOnly d) => d1 == d0 ? L + plotW / 2 : L + (d.DayNumber - d0) / (double)(d1 - d0) * plotW;
+        double Y(double v) => T + (1 - (v - yMin) / (yMax - yMin)) * plotH;
+
+        var pts = m.Points.Select(p => new PlotPoint(X(p.Date), Y(p.Value), p)).ToList();
+
+        var line = new StringBuilder();
+        for (int i = 0; i < pts.Count; i++)
+            line.Append(i == 0 ? "M" : " L").Append(F(pts[i].X)).Append(' ').Append(F(pts[i].Y));
+        string area = pts.Count > 1
+            ? $"{line} L{F(pts[^1].X)} {F(T + plotH)} L{F(pts[0].X)} {F(T + plotH)} Z"
+            : "";
+
+        var grid = new List<GridLine>();
+        for (int k = 0; k <= 4; k++)
+        {
+            double v = yMin + (yMax - yMin) * k / 4;
+            grid.Add(new GridLine(Y(v), Num(v)));
+        }
+
+        double? goalY = m.Goal is { } goal ? Y(goal) : null;
+        return new ChartLayout(pts, grid, line.ToString(), area, goalY);
+    }
+
+    private static double NiceCeil(double v)
+    {
+        if (v <= 0) return 1;
+        double mag = Math.Pow(10, Math.Floor(Math.Log10(v)));
+        foreach (var step in new[] { 1.0, 2.0, 4.0, 5.0, 8.0, 10.0 })
+            if (step * mag >= v) return step * mag;
+        return 10 * mag;
+    }
+
+    private string Num(double v) =>
+        v.ToString(Metric?.Decimals > 0 ? "0." + new string('#', Metric.Decimals) : "0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+}

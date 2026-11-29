@@ -1,0 +1,241 @@
+@page "/stats"
+@inherits GameComponent
+
+<PageTitle>Stats · Rep City</PageTitle>
+
+@{
+    var s = Game.Sheet;
+    var p = Game.Profile!;
+    var agg = s.Agg;
+    var unit = p.DistanceUnit;
+    var tests = Game.Data.Tests.OrderBy(t => t.Date).ToList();
+    var rides = Game.Data.Sessions
+        .SelectMany(x => x.Exercises.Select(e => (Session: x, Log: e)))
+        .Where(x => x.Log.Sets.Count > 0 && ExerciseLibrary.Find(x.Log.ExerciseId) is { Group: Muscle.Cardio, Warmup: false })
+        .OrderByDescending(x => x.Session.Date)
+        .Take(6)
+        .ToList();
+}
+
+<h1 class="page-title rise">Stats</h1>
+
+<section class="panel char rise">
+    <div class="char-head">
+        <div class="hud-level big">@s.Level</div>
+        <div>
+            <div class="char-name">@p.Callsign</div>
+            <div class="char-rank">@s.Rank</div>
+        </div>
+    </div>
+    <div class="xp-row"><span>XP to level @(s.Level + 1)</span><span>@s.XpIntoLevel / @s.XpForNext</span></div>
+    <div class="xp-track big"><div class="xp-fill" style="width:@(Fmt.Pct(s.XpIntoLevel, s.XpForNext))%"></div></div>
+    <div class="muted small">@s.TotalXp total XP @(s.NextRank is null ? "" : "· next rank: " + s.NextRank)</div>
+    @if (s.RestedBonus > 0)
+    {
+        <div class="rested-chip">💤 Rested bonus: <b>+@s.RestedBonus% XP</b> on your next workout</div>
+    }
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Muscle map</h2>
+    <p class="muted small">Green = trained recently, red = it's been a while.</p>
+    <MuscleMap />
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Character</h2>
+    <StatBar Label="Strength" Icon="❤" Value="s.Strength" Peak="s.StrengthPeak" Tone="pink" Detail="Grows with every strength set. Harder rungs count more." />
+    <StatBar Label="Cardio" Icon="⚡" Value="s.Cardio" Peak="s.Peaks[Muscle.Cardio]" Tone="green" Detail="Grows with bike minutes — hard rides count more." />
+    <StatBar Label="Focus" Icon="◉" Value="s.Focus" Peak="s.FocusPeak" Tone="purple" Detail="Discipline: grows when you show up and finish what's planned." />
+
+    <h3 class="sub-title">Muscle groups</h3>
+    @foreach (var m in new[] { Muscle.Push, Muscle.Pull, Muscle.Legs, Muscle.Core })
+    {
+        <StatBar Label="@Fmt.Group(m)" Value="s.Muscles[m]" Peak="s.Peaks[m]" Tone="orange" Detail="@Fmt.GroupDetail(m)" />
+    }
+    <p class="muted small">Skip a muscle group for 5+ days and its stat slowly fades (never below 60% of your best). Muscle memory: anything below your best regains at <b>2× speed</b>. The faint bar shows your peak.</p>
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Recovery</h2>
+    <div class="ready-grid">
+        @foreach (var r in Game.Readiness())
+        {
+            <div class="ready @(r.Ready ? "ok" : "wait")">
+                <div class="ready-name">@Fmt.Group(r.Group)</div>
+                <div class="ready-state">@(ReadyText(r.DaysSince, r.ReadyIn))</div>
+            </div>
+        }
+    </div>
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Fitness tests</h2>
+    @if (tests.Count == 0)
+    {
+        <p class="muted small">No tests yet.</p>
+        <button class="btn-ghost wide" @onclick='() => Nav.NavigateTo("test")'>Take the Proving Ground test ▶</button>
+    }
+    else
+    {
+        <div class="test-table">
+            @foreach (var t in TestBook.All)
+            {
+                var series = tests.Where(x => x.Results.ContainsKey(t.Id)).TakeLast(4).ToList();
+                if (series.Count == 0) continue;
+                string u = t.Id == "bike" ? unit : t.Unit;
+                double first = series[0].Results[t.Id];
+                double last = series[^1].Results[t.Id];
+                <div class="test-row">
+                    <span class="test-row-name">@t.Icon @t.Name</span>
+                    <span class="test-row-vals">
+                        @for (int i = 0; i < series.Count; i++)
+                        {
+                            if (i > 0)
+                            {
+                                <span class="arrow">→</span>
+                            }
+                            <span class="@(i == series.Count - 1 ? "latest" : "")">@(TestBook.Format(series[i].Results[t.Id], u))</span>
+                        }
+                        @if (series.Count > 1 && last > first)
+                        {
+                            <span class="delta">+@(TestBook.Format(last - first, u))</span>
+                        }
+                    </span>
+                </div>
+            }
+        </div>
+        <div class="muted tiny">Tests on @(string.Join(", ", tests.TakeLast(4).Select(t => Fmt.Date(t.Date))))</div>
+    }
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Bike</h2>
+    <div class="totals-grid">
+        <div><b>@agg.BikeMinutes</b><span>minutes</span></div>
+        <div><b>@agg.HardRides</b><span>hard rides</span></div>
+        <div><b>@(Fmt.Int(s.Cardio))</b><span>cardio</span></div>
+    </div>
+
+    <h3 class="sub-title">Effort guide (no heart-rate monitor needed)</h3>
+    <div class="zone-table">
+        @foreach (var z in BikeCoach.Zones)
+        {
+            <div class="zone-row @BikeCoach.Css(z.Zone)">
+                <span class="zone-name">@z.Name</span>
+                <span class="zone-effort">@z.Effort</span>
+                <span class="zone-talk">@z.Talk</span>
+            </div>
+        }
+    </div>
+    <p class="muted small">How you get fitter without HR: same effort, more distance. Keep your resistance level the same for a ride type and watch the distance (or speed) climb over the weeks.</p>
+
+    @if (rides.Count > 0)
+    {
+        <h3 class="sub-title">Recent rides</h3>
+        <div class="ride-log">
+            @foreach (var (session, log) in rides)
+            {
+                var d = ExerciseLibrary.Get(log.ExerciseId);
+                int min = log.Sets.Sum();
+                <div class="ride-log-row">
+                    <span>@d.Icon @d.Name</span>
+                    <span class="muted">
+                        @(Fmt.Date(session.Date)) · @min min
+                        @if (log.Distance is { } dist && dist > 0)
+                        {
+                            <span> · @(dist.ToString("0.##", CultureInfo.InvariantCulture)) @unit · @((dist / min * 60).ToString("0.0", CultureInfo.InvariantCulture)) @(unit)/h</span>
+                        }
+                        @if (log.Resistance is { } res)
+                        {
+                            <span> · lvl @res</span>
+                        }
+                        @if (log.Rpe is { } rpe)
+                        {
+                            <span> · effort @rpe</span>
+                        }
+                    </span>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Skill paths</h2>
+    <p class="muted small">Hit the top of the rep range on 2+ sets (without rating it "too hard") to unlock the next, harder rung. Tap <b>set</b> to move yourself up or down.</p>
+    @foreach (var chain in ExerciseLibrary.ChainInfos)
+    {
+        int level = ExerciseLibrary.LevelOf(p, chain.Id);
+        var path = ExerciseLibrary.ChainOf(chain.Id);
+        <details class="skill-path" open="@chain.Main">
+            <summary class="skill-path-title">@chain.Name <span class="muted">· @Fmt.Group(chain.Group) · @level/@path.Count</span></summary>
+            <ol class="ladder">
+                @foreach (var e in path)
+                {
+                    string state = e.Level < level ? "cleared" : e.Level == level ? "current" : "locked";
+                    var chainId = chain.Id;
+                    <li class="rung @state">
+                        <span class="rung-ico">@(e.Level < level ? "✓" : e.Level == level ? "▶" : "🔒")</span>
+                        <span class="rung-name">@e.Name</span>
+                        <span class="rung-range">@e.Min–@e.Max @e.Unit</span>
+                        @if (e.Level == level)
+                        {
+                            <span class="rung-tag">NOW</span>
+                        }
+                        else
+                        {
+                            <button class="link-btn" @onclick="() => Game.SetChainLevel(chainId, e.Level)">set</button>
+                        }
+                    </li>
+                }
+            </ol>
+        </details>
+    }
+</section>
+
+<section class="panel rise">
+    <h2 class="section-title">Personal records</h2>
+    @if (agg.Best.Count == 0)
+    {
+        <p class="muted">Finish a workout to start setting records.</p>
+    }
+    else
+    {
+        <div class="pr-grid">
+            @foreach (var (id, best) in agg.Best.OrderBy(kv => ExerciseLibrary.Find(kv.Key)?.Name))
+            {
+                var d = ExerciseLibrary.Find(id);
+                if (d is null || d.Warmup) continue;
+                <div class="pr">
+                    <span class="pr-ico">@d.Icon</span>
+                    <span class="pr-name">@d.Name</span>
+                    <span class="pr-val">@d.Format(best)</span>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+<section class="panel totals rise">
+    <h2 class="section-title">Lifetime</h2>
+    <div class="totals-grid">
+        <div><b>@agg.Workouts</b><span>workouts</span></div>
+        <div><b>@agg.TotalSets</b><span>sets</span></div>
+        <div><b>@agg.TotalReps</b><span>reps</span></div>
+        <div><b>@agg.BikeMinutes</b><span>bike min</span></div>
+        <div><b>@s.GoalWeeks</b><span>goal weeks</span></div>
+        <div><b>@agg.Tests</b><span>tests</span></div>
+    </div>
+    <p class="muted tiny">Everything here only goes up. Nothing to break.</p>
+</section>
+
+@code {
+    private static string ReadyText(int? daysSince, int readyIn) => daysSince switch
+    {
+        null => "Fresh — never trained",
+        _ when readyIn == 0 => "Ready ✓",
+        _ when readyIn == 1 => "Ready tomorrow",
+        _ => $"Ready in {readyIn} days"
+    };
+}

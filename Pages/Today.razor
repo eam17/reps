@@ -1,0 +1,259 @@
+@page "/"
+@inherits GameComponent
+
+<PageTitle>Rep City</PageTitle>
+
+@{
+    var active = Game.Data.Active;
+    var fullPlan = Game.Plan(force);
+    var plan = express && fullPlan.Items.Count > 0 ? fullPlan.Express() : fullPlan;
+    var sheet = Game.Sheet;
+    var callsign = Game.Profile?.Callsign ?? "";
+    var rusty = new[] { Muscle.Push, Muscle.Pull, Muscle.Legs, Muscle.Core, Muscle.Cardio }
+        .Where(m => sheet.Peaks[m] - sheet.Muscles[m] >= 1.0)
+        .ToList();
+    var testDue = TestBook.DueIn(Game.Data, GameState.Today);
+    bool showTest = active is null && plan.Kind != PlanKind.Done && Game.Data.Sessions.Count >= 2 && (testDue is null || testDue <= 0);
+}
+
+<section class="greeting rise">
+    <div class="eyebrow">@(DateTime.Now.ToString("dddd, MMM d", CultureInfo.InvariantCulture))</div>
+    <h1 class="page-title">@Greeting(), @callsign</h1>
+</section>
+
+@if (Game.HadUnreadableData)
+{
+    <section class="panel warn rise">
+        <div class="warn-title">⚠ Saved data couldn't be read</div>
+        <div class="muted small">It's been kept safe, not deleted. Go to Settings → Backup to download the raw copy.</div>
+    </section>
+}
+
+@if (active is not null)
+{
+    <section class="panel resume-card rise">
+        <div class="eyebrow">Mission in progress</div>
+        <div class="resume-title">@active.Title</div>
+        <div class="muted small">@(active.Items.Sum(i => i.Done.Count)) sets logged so far</div>
+        <button class="btn-primary big pulse" @onclick="Resume">RESUME ▶</button>
+    </section>
+}
+else
+{
+    if (showTest)
+    {
+        <section class="panel test-due-card rise">
+            <div class="warn-title">🎯 @(testDue is null ? "Take the Proving Ground test" : "Retest day available")</div>
+            <div class="muted small">
+                @(testDue is null
+                    ? "~30 min. Measures where you're at, places you on the right rungs, and sets your personal goals. Do it instead of today's mission."
+                    : "4 weeks since your last test. Do it instead of today's mission and see how much you've improved.")
+            </div>
+            <button class="btn-ghost wide" @onclick='() => Nav.NavigateTo("test")'>Go to the test ▶</button>
+        </section>
+    }
+
+    if (plan.Kind != PlanKind.Done)
+    {
+        <section class="panel checkin rise">
+            <div class="checkin-q">How's the body feel today?</div>
+            <div class="chip-row">
+                @foreach (var f in Feels)
+                {
+                    <button class="chip @(Game.CheckIn == f.Value ? "on" : "")" @onclick="() => SetFeel(f.Value)">@f.Label</button>
+                }
+            </div>
+        </section>
+    }
+
+    <section class="mission-card kind-@(plan.Kind.ToString().ToLowerInvariant()) rise" @key="plan.Title">
+        <div class="mission-shine" aria-hidden="true"></div>
+        <div class="mission-top">
+            <div>
+                <div class="eyebrow">@(plan.Optional ? "Optional side mission" : "Suggested for today")</div>
+                <div class="mission-title">@plan.Title</div>
+                <div class="mission-sub">@plan.Subtitle</div>
+            </div>
+            <HeatStars Value="plan.Heat" />
+        </div>
+
+        @if (plan.Items.Count > 0)
+        {
+            <div class="mission-meta">
+                <span>⏱ ~@plan.EstimatedMinutes min</span>
+                <span>🎯 @plan.Items.Count moves</span>
+                <span>⭐ ~@(EstimatedXp(plan, sheet.RestedBonus)) XP</span>
+            </div>
+
+            @if (sheet.RestedBonus > 0)
+            {
+                <div class="rested-chip">💤 Rested bonus ready: <b>+@sheet.RestedBonus% XP</b></div>
+            }
+
+            <ul class="plan-list">
+                @foreach (var item in plan.Items)
+                {
+                    <li class="plan-item @(item.Tag is not null ? "challenge-item" : "")">
+                        <span class="plan-ico">@item.Def.Icon</span>
+                        <div class="plan-body">
+                            <div class="plan-name">
+                                @item.Def.Name
+                                @if (item.Tag is not null)
+                                {
+                                    <span class="tag gold">CHALLENGE</span>
+                                }
+                                else if (item.Def.Chain is not null)
+                                {
+                                    <span class="tag">@("L" + item.Def.Level)</span>
+                                }
+                            </div>
+                            <div class="plan-dose">@item.Dose</div>
+                            @if (item.Note is not null)
+                            {
+                                <div class="plan-note">@item.Note</div>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+
+            <button class="btn-primary big @(plan.Optional ? "" : "pulse")" @onclick="Start" disabled="@busy">
+                @(plan.Optional ? "DO THE SIDE MISSION ▶" : "START MISSION ▶")
+            </button>
+
+            @if (!plan.Optional)
+            {
+                if (express)
+                {
+                    <button class="link-btn" @onclick="() => express = false">← full version</button>
+                }
+                else
+                {
+                    <button class="btn-ghost wide" @onclick="() => express = true">⚡ Short on time or energy? Express version (~12 min)</button>
+                }
+            }
+        }
+
+        @if (plan.CanForce)
+        {
+            <button class="btn-ghost wide" @onclick="() => force = true">Feeling great? Give me a real workout</button>
+        }
+        @if (force)
+        {
+            <button class="link-btn" @onclick="() => force = false">← back to the coach's pick</button>
+        }
+
+        <details class="why">
+            <summary>Why this plan?</summary>
+            <ul>
+                @foreach (var reason in plan.Reasons)
+                {
+                    <li>@reason</li>
+                }
+            </ul>
+        </details>
+    </section>
+}
+
+@if (Game.BackupDue)
+{
+    <section class="panel backup-nudge rise">
+        <div>
+            <div class="warn-title">💾 Protect your progress</div>
+            <div class="muted small">Your data lives only in this browser. Save a backup to Files or Drive.</div>
+        </div>
+        <button class="btn-ghost" @onclick="Backup">Back up</button>
+    </section>
+}
+
+<section class="panel rise">
+    <h2 class="section-title">Body status</h2>
+    <MuscleMap Compact="true" />
+</section>
+
+@if (rusty.Count > 0)
+{
+    <section class="panel rusty rise">
+        <div class="warn-title">🔧 Rusty: @(string.Join(", ", rusty.Select(Fmt.Group)))</div>
+        <div class="muted small">Muscle memory kicks in — training these earns <b>2× stat gains</b> until you're back to your best.</div>
+    </section>
+}
+
+@if (Game.Data.Challenge is not null)
+{
+    <section class="panel rise">
+        <h2 class="section-title">Challenge</h2>
+        <ChallengeCard Compact="true" />
+    </section>
+}
+
+<section class="panel rise">
+    <h2 class="section-title">Weekly contracts</h2>
+    <ContractList />
+</section>
+
+@if (active is null)
+{
+    <button class="btn-ghost wide" @onclick="Freestyle">＋ Log a freestyle workout</button>
+}
+
+@code {
+    private static readonly (Feel Value, string Label)[] Feels =
+    [
+        (Feel.Fresh, "💪 Fresh"),
+        (Feel.Normal, "🙂 Normal"),
+        (Feel.Sore, "😬 Sore"),
+        (Feel.Wiped, "🥱 Wiped"),
+    ];
+
+    private bool force;
+    private bool express;
+    private bool busy;
+
+    private static string Greeting()
+    {
+        int hour = DateTime.Now.Hour;
+        return hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening";
+    }
+
+    private static int EstimatedXp(DayPlan plan, int restedPct)
+    {
+        int xp = 75;
+        foreach (var i in plan.Items)
+            xp += i.Def.Measure == Measure.Minutes ? i.Target * 3 : i.Sets * 10;
+        return xp + xp * restedPct / 100;
+    }
+
+    private async Task SetFeel(Feel feel)
+    {
+        force = false;
+        await Game.SetCheckIn(feel);
+    }
+
+    private async Task Start()
+    {
+        busy = true;
+        await Device.UnlockAudio();
+        var plan = Game.Plan(force);
+        if (express) plan = plan.Express();
+        await Game.StartWorkout(plan);
+        Nav.NavigateTo("workout");
+    }
+
+    private void Resume() => Nav.NavigateTo("workout");
+
+    private async Task Freestyle()
+    {
+        await Game.StartFreestyle();
+        Nav.NavigateTo("workout");
+    }
+
+    private async Task Backup()
+    {
+        var name = $"repcity-backup-{Fmt.Key(GameState.Today)}.json";
+        var how = await Device.ShareFile(name, Game.ExportJson());
+        if (how == "cancelled") return;
+        await Game.MarkBackedUp();
+        Ui.Notify("BACKUP SAVED", how == "shared" ? "Saved via the share sheet." : name, "green");
+    }
+}
