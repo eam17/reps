@@ -1,0 +1,59 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish
+        run: dotnet publish RepCity.csproj -c Release -o "$RUNNER_TEMP/release"
+
+      - name: Point base href at the repo sub-path
+        run: |
+          REPO="${{ github.event.repository.name }}"
+          INDEX="$RUNNER_TEMP/release/wwwroot/index.html"
+          if [[ "$REPO" != *.github.io ]]; then
+            sed -i -E "s|<base href=\"/\"[[:space:]]*/?>|<base href=\"/$REPO/\" />|" "$INDEX"
+            grep -q "<base href=\"/$REPO/\"" "$INDEX" || { echo "::error::Could not set <base href>"; exit 1; }
+          fi
+          grep -o '<base href="[^"]*"' "$INDEX"
+
+      - name: SPA fallback for deep links
+        run: |
+          cp "$RUNNER_TEMP/release/wwwroot/index.html" "$RUNNER_TEMP/release/wwwroot/404.html"
+          touch "$RUNNER_TEMP/release/wwwroot/.nojekyll"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/release/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
