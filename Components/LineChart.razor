@@ -6,7 +6,7 @@
 }
 else
 {
-    var layout = Build(Metric);
+    var plot = Build(Metric);
     <svg viewBox="0 0 @W @H" class="chart tone-@Metric.Tone" @key="Metric.Id" role="img" aria-label="@($"{Metric.Name} over time")">
         <defs>
             <linearGradient id="@gid" x1="0" y1="0" x2="0" y2="1">
@@ -15,7 +15,7 @@ else
             </linearGradient>
         </defs>
 
-        @foreach (var g in layout.Grid)
+        @foreach (var g in plot.Grid)
         {
             <g>
                 <line x1="@(F(L))" x2="@(F(W - R))" y1="@(F(g.Y))" y2="@(F(g.Y))" class="chart-grid" />
@@ -23,7 +23,7 @@ else
             </g>
         }
 
-        @if (layout.GoalY is { } gy)
+        @if (plot.GoalY is { } gy)
         {
             <g>
                 <line x1="@(F(L))" x2="@(F(W - R))" y1="@(F(gy))" y2="@(F(gy))" class="chart-goal" />
@@ -31,25 +31,25 @@ else
             </g>
         }
 
-        @if (layout.Points.Count > 1)
+        @if (plot.Points.Count > 1)
         {
             <g>
-                <path d="@layout.Area" fill="url(#@gid)" class="chart-area" />
-                <path d="@layout.Line" class="chart-line" pathLength="1" />
+                <path d="@plot.Area" fill="url(#@gid)" class="chart-area" />
+                <path d="@plot.Line" class="chart-line" pathLength="1" />
             </g>
         }
 
-        @for (int i = 0; i < layout.Points.Count; i++)
+        @for (int i = 0; i < plot.Points.Count; i++)
         {
-            var p = layout.Points[i];
-            bool last = i == layout.Points.Count - 1;
+            var p = plot.Points[i];
+            bool last = i == plot.Points.Count - 1;
             <circle cx="@(F(p.X))" cy="@(F(p.Y))" r="@(last ? "5" : "3")" class="chart-dot @(p.Source.Note is not null ? "noted" : "") @(last ? "last" : "")" style="animation-delay:@(Math.Min(1200, i * 60))ms">
                 <title>@(Fmt.Date(p.Source.Date)): @(Num(p.Source.Value)) @Metric.Unit @p.Source.Note</title>
             </circle>
         }
 
         <g class="chart-labels">
-            <text x="@(F(Math.Min(layout.Points[^1].X, W - R - 2)))" y="@(F(layout.Points[^1].Y - 10))" class="chart-value" text-anchor="@(layout.Points.Count == 1 ? "middle" : "end")">@(Num(layout.Points[^1].Source.Value))</text>
+            <text x="@(F(Math.Min(plot.Points[^1].X, W - R - 2)))" y="@(F(plot.Points[^1].Y - 10))" class="chart-value" text-anchor="@(plot.Points.Count == 1 ? "middle" : "end")">@(Num(plot.Points[^1].Source.Value))</text>
 
             <text x="@(F(L))" y="@(F(H - 6))" class="chart-axis" text-anchor="start">@(Fmt.Date(Metric.Points[0].Date))</text>
         </g>

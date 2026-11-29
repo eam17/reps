@@ -68,12 +68,12 @@
             else
             {
                 <div class="stepper small">
-                    <button class="step-btn" @onclick="() => Bump(key, test.Unit == "sec" ? -5 : -1)">−</button>
+                    <button class="step-btn" @onclick="() => Bump(key, -StepFor(test))">−</button>
                     <div class="step-val">
                         <div class="step-num">@values.GetValueOrDefault(key)</div>
                         <div class="step-unit">@test.Unit</div>
                     </div>
-                    <button class="step-btn" @onclick="() => Bump(key, test.Unit == "sec" ? 5 : 1)">+</button>
+                    <button class="step-btn" @onclick="() => Bump(key, StepFor(test))">+</button>
                 </div>
                 @if (test.Unit == "sec")
                 {
@@ -119,6 +119,8 @@
     {
         if (!skip.Remove(key)) skip.Add(key);
     }
+
+    private static int StepFor(TestDef test) => test.Unit == "sec" ? 5 : 1;
 
     private void Bump(string key, int delta) => values[key] = Math.Max(0, values.GetValueOrDefault(key) + delta);
 
